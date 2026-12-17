@@ -1,0 +1,204 @@
+import React from "react";
+
+interface IconProps {
+  size?: number;
+  className?: string;
+}
+
+export const HeartIcon: React.FC<IconProps> = ({ size = 15, className }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} fill="#ef4444">
+    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+  </svg>
+);
+
+export const StressIcon: React.FC<IconProps> = ({ size = 15, className }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} fill="#facc15">
+    <path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" />
+  </svg>
+);
+
+export const ArmorIcon: React.FC<IconProps> = ({ size = 15, className }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} fill="#94a3b8">
+    <path d="M12 2L4 5.5v6.2c0 4.9 3.4 9.4 8 10.8 4.6-1.4 8-5.9 8-10.8V5.5L12 2z" />
+  </svg>
+);
+
+export const HopeIcon: React.FC<IconProps> = ({ size = 15, className }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className}>
+    <polygon
+      points="12,2 22,12 12,22 2,12"
+      fill="#8b5cf6"
+      stroke="#facc15"
+      strokeWidth="2.4"
+    />
+  </svg>
+);
+
+export const EvasionIcon: React.FC<IconProps> = ({ size = 15, className }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} fill="#22c55e">
+    <circle cx="15" cy="4.5" r="2.2" />
+    <path d="M10.5 9.2l2.6-1.4c.7-.4 1.6-.2 2.1.4l1.5 2c.3.4.8.7 1.3.7H20v2h-2.4c-1.1 0-2.1-.5-2.8-1.4l-.6-.8-1.6 2.8 2.8 2.3c.5.4.7 1 .6 1.6l-.8 4.1h-2.1l.7-3.4-3-2.5-1.6 2.8-3.6 1.5-.8-1.9 2.9-1.2 2.5-4.4-1.3-.7-1.6 2.1-1.6-1.2 2.2-2.9c.5-.6 1.3-.9 2-.7l.3.1z" />
+  </svg>
+);
+
+/* Clean, crisp solid crossed swords with clear separation at the crossing */
+export const DifficultyIcon: React.FC<IconProps> = ({ size = 15, className }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className}>
+    {/* Back sword (top-left tip -> bottom-right hilt) */}
+    <path
+      d="M2.5 2.5 L6.2 3.3 L16.2 13.3 L13.3 16.2 L3.3 6.2 Z"
+      fill="#16a34a"
+    />
+    <path
+      d="M12.2 18.2 L18.2 12.2 L19.6 13.6 L13.6 19.6 Z"
+      fill="#16a34a"
+    />
+    <path
+      d="M16.1 17.5 L17.5 16.1 L20.8 19.4 L19.4 20.8 Z"
+      fill="#16a34a"
+    />
+    <circle cx="20.4" cy="20.4" r="1.4" fill="#16a34a" />
+
+    {/* Front sword (top-right tip -> bottom-left hilt) with dark separation edge */}
+    <path
+      d="M21.5 2.5 L20.7 6.2 L10.7 16.2 L7.8 13.3 L17.8 3.3 Z"
+      fill="#4ade80"
+      stroke="#0d0f14"
+      strokeWidth="1.7"
+      strokeLinejoin="round"
+      paintOrder="stroke"
+    />
+    <path
+      d="M5.8 12.2 L11.8 18.2 L10.4 19.6 L4.4 13.6 Z"
+      fill="#4ade80"
+    />
+    <path
+      d="M6.5 16.1 L7.9 17.5 L4.6 20.8 L3.2 19.4 Z"
+      fill="#4ade80"
+    />
+    <circle cx="3.6" cy="20.4" r="1.4" fill="#4ade80" />
+  </svg>
+);
+
+export const DiceIcon: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinejoin="round"
+  >
+    <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" />
+    <polygon points="12,6 18,16 6,16" />
+    <line x1="12" y1="2" x2="12" y2="6" />
+    <line x1="21" y1="7" x2="18" y2="16" />
+    <line x1="3" y1="7" x2="6" y2="16" />
+  </svg>
+);
+
+export const EyeIcon: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+export const EyeOffIcon: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94" />
+    <path d="M9.9 4.24A10.8 10.8 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-2.16 3.19" />
+    <line x1="1" y1="1" x2="23" y2="23" />
+  </svg>
+);
+
+export const PencilIcon: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+  </svg>
+);
+
+export const CheckIcon: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
+
+export const TrashIcon: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <polyline points="3 6 5 6 21 6" />
+    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+    <path d="M10 11v6M14 11v6" />
+  </svg>
+);
+
+export const FolderPlusIcon: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+    <line x1="12" y1="11" x2="12" y2="17" />
+    <line x1="9" y1="14" x2="15" y2="14" />
+  </svg>
+);

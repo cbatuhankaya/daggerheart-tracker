@@ -1,0 +1,16 @@
+{
+  "name": "Daggerheart Tracker",
+  "version": "1.3.0",
+  "manifest_version": 1,
+  "author": "Daggerheart Tracker",
+  "description": "Daggerheart PC/NPC stat takibi, gruplama, şeffaf token barları, +/- gömülü düzenleyici ve zar sistemi.",
+  "icon": "/icon.svg",
+  "background_url": "/background.html",
+  "action": {
+    "title": "Daggerheart Tracker",
+    "icon": "/icon.svg",
+    "popover": "/",
+    "height": 620,
+    "width": 390
+  }
+}
