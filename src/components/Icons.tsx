@@ -41,25 +41,14 @@ export const EvasionIcon: React.FC<IconProps> = ({ size = 15, className }) => (
   </svg>
 );
 
-/* Clean, crisp solid crossed swords with clear separation at the crossing */
+/* Clean solid crossed swords with clear separation at the crossing */
 export const DifficultyIcon: React.FC<IconProps> = ({ size = 15, className }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" className={className}>
-    {/* Back sword (top-left tip -> bottom-right hilt) */}
-    <path
-      d="M2.5 2.5 L6.2 3.3 L16.2 13.3 L13.3 16.2 L3.3 6.2 Z"
-      fill="#16a34a"
-    />
-    <path
-      d="M12.2 18.2 L18.2 12.2 L19.6 13.6 L13.6 19.6 Z"
-      fill="#16a34a"
-    />
-    <path
-      d="M16.1 17.5 L17.5 16.1 L20.8 19.4 L19.4 20.8 Z"
-      fill="#16a34a"
-    />
+    <path d="M2.5 2.5 L6.2 3.3 L16.2 13.3 L13.3 16.2 L3.3 6.2 Z" fill="#16a34a" />
+    <path d="M12.2 18.2 L18.2 12.2 L19.6 13.6 L13.6 19.6 Z" fill="#16a34a" />
+    <path d="M16.1 17.5 L17.5 16.1 L20.8 19.4 L19.4 20.8 Z" fill="#16a34a" />
     <circle cx="20.4" cy="20.4" r="1.4" fill="#16a34a" />
 
-    {/* Front sword (top-right tip -> bottom-left hilt) with dark separation edge */}
     <path
       d="M21.5 2.5 L20.7 6.2 L10.7 16.2 L7.8 13.3 L17.8 3.3 Z"
       fill="#4ade80"
@@ -68,17 +57,117 @@ export const DifficultyIcon: React.FC<IconProps> = ({ size = 15, className }) =>
       strokeLinejoin="round"
       paintOrder="stroke"
     />
-    <path
-      d="M5.8 12.2 L11.8 18.2 L10.4 19.6 L4.4 13.6 Z"
-      fill="#4ade80"
-    />
-    <path
-      d="M6.5 16.1 L7.9 17.5 L4.6 20.8 L3.2 19.4 Z"
-      fill="#4ade80"
-    />
+    <path d="M5.8 12.2 L11.8 18.2 L10.4 19.6 L4.4 13.6 Z" fill="#4ade80" />
+    <path d="M6.5 16.1 L7.9 17.5 L4.6 20.8 L3.2 19.4 Z" fill="#4ade80" />
     <circle cx="3.6" cy="20.4" r="1.4" fill="#4ade80" />
   </svg>
 );
+
+/* Single sword icon for automated target attacks */
+export const SwordIcon: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.1"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M14.5 17.5L3 6V3h3l11.5 11.5" />
+    <path d="M13 19l6-6" />
+    <path d="M16 16l4 4" />
+    <path d="M19 21l2-2" />
+  </svg>
+);
+
+/* Detailed Fear Skull icon: warm bone + glowing red eyes when active, desaturated grey when inactive */
+export const FearSkullIcon: React.FC<{
+  active: boolean;
+  size?: number;
+  uid: string;
+}> = ({ active, size = 34, uid }) => {
+  const gradId = `skull-grad-${uid}`;
+  const eyeId = `skull-eye-${uid}`;
+
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" className="fear-skull-svg">
+      <defs>
+        <radialGradient id={gradId} cx="45%" cy="32%" r="65%">
+          {active ? (
+            <>
+              <stop offset="0%" stopColor="#fff4d6" />
+              <stop offset="58%" stopColor="#e5caa0" />
+              <stop offset="100%" stopColor="#a78968" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#e5e7eb" />
+              <stop offset="58%" stopColor="#b8bec9" />
+              <stop offset="100%" stopColor="#6b7280" />
+            </>
+          )}
+        </radialGradient>
+        {active && (
+          <radialGradient id={eyeId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="35%" stopColor="#ff6b6b" />
+            <stop offset="72%" stopColor="#ef4444" stopOpacity="0.88" />
+            <stop offset="100%" stopColor="#dc2626" stopOpacity="0" />
+          </radialGradient>
+        )}
+      </defs>
+
+      {/* Cranium & cheekbones */}
+      <path
+        d="M24 5 C13.5 5 7 12.2 7 21.8 C7 27.1 9.6 31.1 13.5 33.4 L14.5 39.2 C14.8 40.9 16.2 42 17.9 42 L30.1 42 C31.8 42 33.2 40.9 33.5 39.2 L34.5 33.4 C38.4 31.1 41 27.1 41 21.8 C41 12.2 34.5 5 24 5 Z"
+        fill={`url(#${gradId})`}
+        stroke={active ? "#5c4230" : "#374151"}
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+
+      {/* Subtle forehead fracture lines */}
+      <path
+        d="M17.2 7.2 L19.4 13.2 L17.6 16.8 M28.5 6.4 L27.2 10.6"
+        fill="none"
+        stroke={active ? "rgba(92,66,48,0.45)" : "rgba(55,65,81,0.45)"}
+        strokeWidth="1.1"
+        strokeLinecap="round"
+      />
+
+      {/* Eye sockets */}
+      <ellipse cx="17.2" cy="24.5" rx="4.2" ry="4.4" fill={active ? "#451313" : "#111827"} />
+      <ellipse cx="30.8" cy="24.5" rx="4.2" ry="4.4" fill={active ? "#451313" : "#111827"} />
+
+      {/* Glowing red eyes when active */}
+      {active && (
+        <>
+          <circle cx="17.2" cy="24.5" r="7.2" fill={`url(#${eyeId})`} />
+          <circle cx="30.8" cy="24.5" r="7.2" fill={`url(#${eyeId})`} />
+          <circle cx="17.2" cy="24.5" r="1.6" fill="#fff5f5" />
+          <circle cx="30.8" cy="24.5" r="1.6" fill="#fff5f5" />
+        </>
+      )}
+
+      {/* Nasal cavity */}
+      <path
+        d="M24 27.2 L21.8 32.5 L24 31.6 L26.2 32.5 Z"
+        fill={active ? "#3d2218" : "#1f2937"}
+      />
+
+      {/* Teeth lines */}
+      <path
+        d="M17.2 36.6 L17.2 41.6 M20.6 36.2 L20.6 41.8 M24 36.0 L24 41.8 M27.4 36.2 L27.4 41.8 M30.8 36.6 L30.8 41.6"
+        stroke={active ? "#5c4230" : "#374151"}
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
 
 export const DiceIcon: React.FC<IconProps> = ({ size = 13, className }) => (
   <svg
@@ -200,5 +289,22 @@ export const FolderPlusIcon: React.FC<IconProps> = ({ size = 14, className }) =>
     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
     <line x1="12" y1="11" x2="12" y2="17" />
     <line x1="9" y1="14" x2="15" y2="14" />
+  </svg>
+);
+
+export const ResetIcon: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5" />
   </svg>
 );

@@ -2,10 +2,27 @@ export const EXTENSION_ID = "com.daggerheart.tracker";
 export const STATS_METADATA_KEY = `${EXTENSION_ID}/stats`;
 export const OVERLAY_METADATA_KEY = `${EXTENSION_ID}/overlay`;
 export const GROUPS_METADATA_KEY = `${EXTENSION_ID}/groups`;
+export const FEAR_METADATA_KEY = `${EXTENSION_ID}/fear`;
+
 export const ROLL_BROADCAST_CHANNEL = `${EXTENSION_ID}/rolls`;
+export const LOCAL_ROLL_LOG_CHANNEL = `${EXTENSION_ID}/local-roll-log`;
+export const START_ATTACK_CHANNEL = `${EXTENSION_ID}/start-attack`;
+export const GM_ACTION_CHANNEL = `${EXTENSION_ID}/gm-action`;
+
 export const ROLL_POPOVER_ID = `${EXTENSION_ID}/roll-toast`;
+export const TARGET_TOOL_ID = `${EXTENSION_ID}/target-tool`;
+export const TARGET_MODE_ID = `${EXTENSION_ID}/target-mode`;
+
+export const PENDING_ATTACK_STORAGE_KEY = `${EXTENSION_ID}/pending-attack`;
+export const ROLL_LOG_STORAGE_KEY = `${EXTENSION_ID}/roll-log`;
+export const SELECTED_PC_STORAGE_KEY = `${EXTENSION_ID}/selected-pc`;
+
+export const MAX_FEAR = 12;
 
 export type CharacterType = "pc" | "npc";
+export type AdvantageMode = "none" | "adv" | "dis";
+export type DualityOutcome = "critical" | "hope" | "fear";
+export type DamageSeverity = "none" | "minor" | "major" | "severe";
 
 export interface ResourcePool {
   current: number;
@@ -21,6 +38,7 @@ export interface WeaponEntry {
   id: string;
   name: string;
   formula: string;
+  hitMod?: number;
 }
 
 export interface DaggerheartStats {
@@ -35,6 +53,11 @@ export interface DaggerheartStats {
   hiddenInPanel: boolean;
   group?: string;
   weapons: WeaponEntry[];
+}
+
+export interface FearState {
+  current: number;
+  hidden: boolean;
 }
 
 export interface OverlayMetadata {
@@ -89,16 +112,82 @@ export interface DualityRollPayload {
   advantageDie?: { mode: "adv" | "dis"; value: number };
   modifier: number;
   total: number;
-  outcome: "critical" | "hope" | "fear";
+  outcome: DualityOutcome;
+  hopeAdded?: boolean;
+  fearAdded?: boolean;
   isSecret: boolean;
 }
 
-export type RollPayload = StandardRollPayload | DualityRollPayload;
+export interface AttackRollPayload {
+  id: string;
+  kind: "attack";
+  timestamp: number;
+  rollerName: string;
+  rollerColor: string;
+  attackerName: string;
+  targetName: string;
+  weaponName: string;
+  targetDifficulty: number;
+  hopeDie: number;
+  fearDie: number;
+  advantageDie?: { mode: "adv" | "dis"; value: number };
+  hitMod: number;
+  attackTotal: number;
+  outcome: DualityOutcome;
+  isHit: boolean;
+  damageFormula?: string;
+  damageTerms?: DiceTermResult[];
+  critBonusDamage?: number;
+  damageTotal?: number;
+  severity?: DamageSeverity;
+  hpLost?: number;
+  hopeAdded?: boolean;
+  fearAdded?: boolean;
+  isSecret: boolean;
+}
+
+export type RollPayload =
+  | StandardRollPayload
+  | DualityRollPayload
+  | AttackRollPayload;
+
+export interface PendingAttack {
+  attackerTokenId: string;
+  attackerName: string;
+  weaponName: string;
+  hitMod: number;
+  damageFormula: string;
+  advantageMode: AdvantageMode;
+  isSecret: boolean;
+  rollerName: string;
+  rollerColor: string;
+  createdAt: number;
+}
+
+export interface GameActionPayload {
+  actionId: string;
+  npcDamage?: { tokenId: string; hpLost: number };
+  pcHope?: { tokenId: string; delta: number };
+  dmFear?: { delta: number };
+}
 
 export function clampPool(pool: ResourcePool): ResourcePool {
   const max = Math.max(0, Math.min(999, Math.round(pool.max)));
   const current = Math.max(0, Math.min(max, Math.round(pool.current)));
   return { current, max };
+}
+
+export function normalizeWeapon(w: WeaponEntry): WeaponEntry {
+  const parsedMod =
+    typeof w.hitMod === "number" && Number.isFinite(w.hitMod)
+      ? Math.max(-99, Math.min(99, Math.round(w.hitMod)))
+      : 0;
+  return {
+    id: w.id,
+    name: w.name,
+    formula: w.formula,
+    hitMod: parsedMod,
+  };
 }
 
 export function normalizeStats(stats: DaggerheartStats): DaggerheartStats {
@@ -108,12 +197,17 @@ export function normalizeStats(stats: DaggerheartStats): DaggerheartStats {
     stress: clampPool(stats.stress),
     armor: clampPool(stats.armor),
     hope: clampPool(stats.hope),
-    evasionOrDifficulty: Math.max(0, Math.min(999, Math.round(stats.evasionOrDifficulty))),
+    evasionOrDifficulty: Math.max(
+      0,
+      Math.min(999, Math.round(stats.evasionOrDifficulty))
+    ),
     thresholds: {
       major: Math.max(0, Math.min(999, Math.round(stats.thresholds.major))),
       severe: Math.max(0, Math.min(999, Math.round(stats.thresholds.severe))),
     },
-    weapons: Array.isArray(stats.weapons) ? stats.weapons : [],
+    weapons: Array.isArray(stats.weapons)
+      ? stats.weapons.map(normalizeWeapon)
+      : [],
   };
 }
 
@@ -121,7 +215,7 @@ export function createDefaultStats(
   type: CharacterType,
   tokenName: string
 ): DaggerheartStats {
-  const cleanName = tokenName.trim() || (type === "pc" ? "Kahraman" : "Düşman");
+  const cleanName = tokenName.trim() || (type === "pc" ? "Hero" : "Enemy");
   if (type === "pc") {
     return {
       type: "pc",

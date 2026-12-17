@@ -1,5 +1,10 @@
 import {
+  AdvantageMode,
+  AttackRollPayload,
+  DamageSeverity,
+  DamageThresholds,
   DiceTermResult,
+  DualityOutcome,
   DualityRollPayload,
   StandardRollPayload,
 } from "../types";
@@ -8,13 +13,13 @@ function rollDie(sides: number): number {
   return Math.floor(Math.random() * sides) + 1;
 }
 
-function makeId(): string {
+export function makeId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export function rollFormula(
   rawFormula: string
-): { terms: DiceTermResult[]; total: number } | null {
+): { terms: DiceTermResult[]; total: number; maxDiceSum: number } | null {
   const cleaned = rawFormula.replace(/\s+/g, "").toLowerCase();
   if (!cleaned) return null;
 
@@ -27,6 +32,7 @@ export function rollFormula(
 
   const terms: DiceTermResult[] = [];
   let total = 0;
+  let maxDiceSum = 0;
 
   for (const match of matches) {
     const sign: 1 | -1 = match[1] === "-" ? -1 : 1;
@@ -55,6 +61,9 @@ export function rollFormula(
         sum += r;
       }
       total += sign * sum;
+      if (sign > 0) {
+        maxDiceSum += count * sides;
+      }
       terms.push({
         sign,
         label: `${count}d${sides}`,
@@ -73,7 +82,23 @@ export function rollFormula(
     }
   }
 
-  return { terms, total };
+  return { terms, total, maxDiceSum };
+}
+
+export function evaluateDamageThresholds(
+  damageTotal: number,
+  thresholds: DamageThresholds
+): { severity: DamageSeverity; hpLost: number } {
+  if (damageTotal <= 0) {
+    return { severity: "none", hpLost: 0 };
+  }
+  if (thresholds.severe > 0 && damageTotal >= thresholds.severe) {
+    return { severity: "severe", hpLost: 3 };
+  }
+  if (thresholds.major > 0 && damageTotal >= thresholds.major) {
+    return { severity: "major", hpLost: 2 };
+  }
+  return { severity: "minor", hpLost: 1 };
 }
 
 export function createWeaponRoll(params: {
@@ -94,7 +119,7 @@ export function createWeaponRoll(params: {
     rollerName: params.rollerName,
     rollerColor: params.rollerColor,
     characterName: params.characterName,
-    weaponName: params.weaponName || "Saldırı",
+    weaponName: params.weaponName || "Attack",
     formula: params.formula.trim(),
     terms: result.terms,
     total: result.total,
@@ -107,8 +132,10 @@ export function createDualityRoll(params: {
   rollerColor: string;
   characterName?: string;
   modifier: number;
-  advantageMode: "none" | "adv" | "dis";
+  advantageMode: AdvantageMode;
   isSecret: boolean;
+  hopeAdded?: boolean;
+  fearAdded?: boolean;
 }): DualityRollPayload {
   const hopeDie = rollDie(12);
   const fearDie = rollDie(12);
@@ -126,7 +153,7 @@ export function createDualityRoll(params: {
   }
 
   const total = hopeDie + fearDie + advDelta + params.modifier;
-  let outcome: "critical" | "hope" | "fear" = "hope";
+  let outcome: DualityOutcome = "hope";
   if (hopeDie === fearDie) {
     outcome = "critical";
   } else if (fearDie > hopeDie) {
@@ -146,14 +173,124 @@ export function createDualityRoll(params: {
     modifier: params.modifier,
     total,
     outcome,
+    hopeAdded: params.hopeAdded,
+    fearAdded: params.fearAdded,
+    isSecret: params.isSecret,
+  };
+}
+
+export function createAttackRoll(params: {
+  rollerName: string;
+  rollerColor: string;
+  attackerName: string;
+  targetName: string;
+  weaponName: string;
+  hitMod: number;
+  damageFormula: string;
+  advantageMode: AdvantageMode;
+  targetDifficulty: number;
+  targetThresholds: DamageThresholds;
+  isSecret: boolean;
+}): AttackRollPayload | null {
+  const hopeDie = rollDie(12);
+  const fearDie = rollDie(12);
+
+  let advantageDie: { mode: "adv" | "dis"; value: number } | undefined;
+  let advDelta = 0;
+  if (params.advantageMode === "adv") {
+    const val = rollDie(6);
+    advantageDie = { mode: "adv", value: val };
+    advDelta = val;
+  } else if (params.advantageMode === "dis") {
+    const val = rollDie(6);
+    advantageDie = { mode: "dis", value: val };
+    advDelta = -val;
+  }
+
+  const attackTotal = hopeDie + fearDie + advDelta + params.hitMod;
+  let outcome: DualityOutcome = "hope";
+  if (hopeDie === fearDie) {
+    outcome = "critical";
+  } else if (fearDie > hopeDie) {
+    outcome = "fear";
+  }
+
+  // Critical hits automatically succeed regardless of target Difficulty
+  const isHit =
+    outcome === "critical" || attackTotal >= params.targetDifficulty;
+
+  const hopeAdded = outcome === "hope" || outcome === "critical";
+  const fearAdded = outcome === "fear";
+
+  if (!isHit) {
+    return {
+      id: makeId(),
+      kind: "attack",
+      timestamp: Date.now(),
+      rollerName: params.rollerName,
+      rollerColor: params.rollerColor,
+      attackerName: params.attackerName,
+      targetName: params.targetName,
+      weaponName: params.weaponName || "Attack",
+      targetDifficulty: params.targetDifficulty,
+      hopeDie,
+      fearDie,
+      advantageDie,
+      hitMod: params.hitMod,
+      attackTotal,
+      outcome,
+      isHit: false,
+      hopeAdded,
+      fearAdded,
+      isSecret: params.isSecret,
+    };
+  }
+
+  const dmgRoll = rollFormula(params.damageFormula);
+  if (!dmgRoll) return null;
+
+  // Daggerheart critical damage adds the maximum value of the weapon's damage dice
+  const critBonusDamage = outcome === "critical" ? dmgRoll.maxDiceSum : 0;
+  const damageTotal = Math.max(0, dmgRoll.total + critBonusDamage);
+  const { severity, hpLost } = evaluateDamageThresholds(
+    damageTotal,
+    params.targetThresholds
+  );
+
+  return {
+    id: makeId(),
+    kind: "attack",
+    timestamp: Date.now(),
+    rollerName: params.rollerName,
+    rollerColor: params.rollerColor,
+    attackerName: params.attackerName,
+    targetName: params.targetName,
+    weaponName: params.weaponName || "Attack",
+    targetDifficulty: params.targetDifficulty,
+    hopeDie,
+    fearDie,
+    advantageDie,
+    hitMod: params.hitMod,
+    attackTotal,
+    outcome,
+    isHit: true,
+    damageFormula: params.damageFormula.trim(),
+    damageTerms: dmgRoll.terms,
+    critBonusDamage,
+    damageTotal,
+    severity,
+    hpLost,
+    hopeAdded,
+    fearAdded,
     isSecret: params.isSecret,
   };
 }
 
 export function formatRollNotification(
-  roll: StandardRollPayload | DualityRollPayload
+  roll: StandardRollPayload | DualityRollPayload | AttackRollPayload
 ): string {
   const prefix = roll.isSecret ? "[GM] " : "";
+
   if (roll.kind === "weapon") {
     const breakdown = roll.terms
       .map((t, idx) => {
@@ -164,12 +301,19 @@ export function formatRollNotification(
     return `${prefix}${roll.characterName} · ${roll.weaponName}: ${roll.total} (${breakdown})`;
   }
 
-  const outcomeLabel =
-    roll.outcome === "critical"
-      ? "KRİTİK!"
-      : roll.outcome === "hope"
-      ? "Hope ile"
-      : "Fear ile";
-  const who = roll.characterName || roll.rollerName;
-  return `${prefix}${who} · Duality: ${roll.total} (${outcomeLabel}) [H:${roll.hopeDie} / F:${roll.fearDie}]`;
+  if (roll.kind === "duality") {
+    const outcomeLabel =
+      roll.outcome === "critical"
+        ? "CRITICAL!"
+        : roll.outcome === "hope"
+        ? "with Hope"
+        : "with Fear";
+    const who = roll.characterName || roll.rollerName;
+    return `${prefix}${who} · Duality: ${roll.total} (${outcomeLabel}) [H:${roll.hopeDie} / F:${roll.fearDie}]`;
+  }
+
+  const resultLabel = roll.isHit
+    ? `${roll.outcome === "critical" ? "CRIT " : ""}HIT -> ${roll.damageTotal} dmg (-${roll.hpLost} HP)`
+    : `MISS vs DIF ${roll.targetDifficulty}`;
+  return `${prefix}${roll.attackerName} -> ${roll.targetName} (${roll.weaponName}): ${roll.attackTotal} (${resultLabel})`;
 }

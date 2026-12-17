@@ -10,8 +10,13 @@ export async function showRollToastPopover(payload: RollPayload): Promise<void> 
     ]);
 
     const encoded = encodeURIComponent(JSON.stringify(payload));
-    const width = 330;
-    const height = payload.kind === "duality" ? 136 : 122;
+    const width = payload.kind === "attack" ? 348 : 330;
+    let height = 122;
+    if (payload.kind === "duality") {
+      height = 136;
+    } else if (payload.kind === "attack") {
+      height = payload.isHit ? 182 : 142;
+    }
 
     await OBR.popover.open({
       id: ROLL_POPOVER_ID,

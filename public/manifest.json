@@ -1,16 +1,16 @@
 {
   "name": "Daggerheart Tracker",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "manifest_version": 1,
-  "author": "Daggerheart Tracker",
-  "description": "Daggerheart PC/NPC stat takibi, gruplama, şeffaf token barları, +/- gömülü düzenleyici ve zar sistemi.",
+  "author": "cbatuhankaya",
+  "description": "Daggerheart PC/NPC stat tracker with translucent token overlays, DM Fear tracker, Duality dice, and automated attack targeting.",
   "icon": "/icon.svg",
   "background_url": "/background.html",
   "action": {
     "title": "Daggerheart Tracker",
     "icon": "/icon.svg",
     "popover": "/",
-    "height": 620,
-    "width": 390
+    "height": 640,
+    "width": 396
   }
 }

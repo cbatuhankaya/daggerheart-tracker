@@ -1,25 +1,41 @@
 import React, { useEffect, useMemo, useState } from "react";
 import OBR, { isImage, Item } from "@owlbear-rodeo/sdk";
 import {
+  AdvantageMode,
   DaggerheartStats,
+  FearState,
+  GameActionPayload,
   isDaggerheartStats,
+  LOCAL_ROLL_LOG_CHANNEL,
   normalizeStats,
+  PENDING_ATTACK_STORAGE_KEY,
+  PendingAttack,
   ROLL_BROADCAST_CHANNEL,
   RollPayload,
+  SELECTED_PC_STORAGE_KEY,
+  START_ATTACK_CHANNEL,
   STATS_METADATA_KEY,
+  TARGET_MODE_ID,
+  TARGET_TOOL_ID,
   TrackedCharacter,
   WeaponEntry,
 } from "./types";
 import {
+  appendStoredRollLog,
+  dispatchGameAction,
   focusTokenOnMap,
+  loadStoredRollLog,
+  readFearFromMetadata,
   readGroupsFromMetadata,
   removeCharacterFromTracker,
+  saveFearToScene,
   saveGroupsToScene,
   updateCharacterStats,
 } from "./utils/obrHelpers";
-import { createDualityRoll, createWeaponRoll } from "./utils/dice";
+import { createDualityRoll, createWeaponRoll, makeId } from "./utils/dice";
 import { showRollToastPopover } from "./utils/rollToast";
 import { CharacterCard } from "./components/CharacterCard";
+import { FearCard } from "./components/FearCard";
 import {
   DiceIcon,
   EyeIcon,
@@ -54,19 +70,28 @@ function extractCharacters(items: Item[]): TrackedCharacter[] {
     if (a.stats.type !== b.stats.type) {
       return a.stats.type === "pc" ? -1 : 1;
     }
-    return a.stats.name.localeCompare(b.stats.name, "tr");
+    return a.stats.name.localeCompare(b.stats.name, "en");
   });
   return result;
+}
+
+function loadSavedPcId(): string {
+  try {
+    return localStorage.getItem(SELECTED_PC_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
 }
 
 export const App: React.FC = () => {
   const [sceneReady, setSceneReady] = useState(false);
   const [isGM, setIsGM] = useState(false);
-  const [playerName, setPlayerName] = useState("Oyuncu");
+  const [playerName, setPlayerName] = useState("Player");
   const [playerColor, setPlayerColor] = useState("#60a5fa");
 
   const [characters, setCharacters] = useState<TrackedCharacter[]>([]);
   const [sceneGroups, setSceneGroups] = useState<string[]>([]);
+  const [fear, setFear] = useState<FearState>({ current: 0, hidden: false });
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<FilterMode>("all");
 
@@ -74,10 +99,11 @@ export const App: React.FC = () => {
   const [newGroupName, setNewGroupName] = useState("");
 
   const [showDualityBar, setShowDualityBar] = useState(false);
+  const [selectedPcId, setSelectedPcId] = useState<string>(loadSavedPcId);
   const [dualityMod, setDualityMod] = useState<number>(0);
-  const [advMode, setAdvMode] = useState<"none" | "adv" | "dis">("none");
+  const [advMode, setAdvMode] = useState<AdvantageMode>("none");
   const [secretRoll, setSecretRoll] = useState(false);
-  const [rollLog, setRollLog] = useState<RollPayload[]>([]);
+  const [rollLog, setRollLog] = useState<RollPayload[]>(loadStoredRollLog);
   const [showFullLog, setShowFullLog] = useState(false);
 
   useEffect(() => {
@@ -86,6 +112,7 @@ export const App: React.FC = () => {
     let unsubSceneMeta: (() => void) | null = null;
     let unsubPlayer: (() => void) | null = null;
     let unsubBroadcast: (() => void) | null = null;
+    let unsubLocalLog: (() => void) | null = null;
 
     OBR.onReady(async () => {
       const [role, name, color, ready] = await Promise.all([
@@ -107,6 +134,7 @@ export const App: React.FC = () => {
         ]);
         setCharacters(extractCharacters(items));
         setSceneGroups(readGroupsFromMetadata(meta));
+        setFear(readFearFromMetadata(meta));
       };
 
       if (ready) {
@@ -120,6 +148,7 @@ export const App: React.FC = () => {
         } else {
           setCharacters([]);
           setSceneGroups([]);
+          setFear({ current: 0, hidden: false });
         }
       });
 
@@ -129,6 +158,7 @@ export const App: React.FC = () => {
 
       unsubSceneMeta = OBR.scene.onMetadataChange((meta) => {
         setSceneGroups(readGroupsFromMetadata(meta));
+        setFear(readFearFromMetadata(meta));
       });
 
       unsubPlayer = OBR.player.onChange((player) => {
@@ -142,7 +172,16 @@ export const App: React.FC = () => {
         (event) => {
           const payload = event.data as RollPayload;
           if (!payload || !payload.id) return;
-          setRollLog((prev) => [payload, ...prev].slice(0, 20));
+          setRollLog(appendStoredRollLog(payload));
+        }
+      );
+
+      unsubLocalLog = OBR.broadcast.onMessage(
+        LOCAL_ROLL_LOG_CHANNEL,
+        (event) => {
+          const payload = event.data as RollPayload;
+          if (!payload || !payload.id) return;
+          setRollLog(appendStoredRollLog(payload));
         }
       );
     });
@@ -153,8 +192,29 @@ export const App: React.FC = () => {
       unsubSceneMeta?.();
       unsubPlayer?.();
       unsubBroadcast?.();
+      unsubLocalLog?.();
     };
   }, []);
+
+  const pcs = useMemo(
+    () => characters.filter((c) => c.stats.type === "pc"),
+    [characters]
+  );
+
+  // Keep selected PC valid if token was removed from scene
+  const activePcForDuality = useMemo(
+    () => pcs.find((p) => p.tokenId === selectedPcId) ?? null,
+    [pcs, selectedPcId]
+  );
+
+  const handleSelectPc = (id: string) => {
+    setSelectedPcId(id);
+    try {
+      localStorage.setItem(SELECTED_PC_STORAGE_KEY, id);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const visibleCharacters = useMemo(() => {
     return characters.filter((c) => {
@@ -200,7 +260,7 @@ export const App: React.FC = () => {
     if (pcsUngrouped.length > 0) {
       result.push({
         key: "__pc__",
-        title: "Oyuncular (PC)",
+        title: "Players (PC)",
         isCustom: false,
         items: pcsUngrouped,
       });
@@ -220,7 +280,7 @@ export const App: React.FC = () => {
     if (npcsUngrouped.length > 0) {
       result.push({
         key: "__npc__",
-        title: "Düşmanlar / NPC",
+        title: "Adversaries / NPC",
         isCustom: false,
         items: npcsUngrouped,
       });
@@ -299,7 +359,7 @@ export const App: React.FC = () => {
   };
 
   const dispatchRoll = async (payload: RollPayload) => {
-    setRollLog((prev) => [payload, ...prev].slice(0, 20));
+    setRollLog(appendStoredRollLog(payload));
     await showRollToastPopover(payload);
 
     if (!payload.isSecret) {
@@ -325,7 +385,7 @@ export const App: React.FC = () => {
 
     if (!payload) {
       await OBR.notification.show(
-        `Geçersiz zar formülü: "${weapon.formula}" (Örn: 1d8+1d6)`,
+        `Invalid dice formula: "${weapon.formula}" (e.g. 1d8+2)`,
         "WARNING"
       );
       return;
@@ -334,14 +394,84 @@ export const App: React.FC = () => {
     await dispatchRoll(payload);
   };
 
-  const handleRollDuality = async () => {
-    const payload = createDualityRoll({
-      rollerName: playerName,
-      rollerColor: playerColor,
-      modifier: dualityMod,
+  const handleStartAttack = async (
+    character: TrackedCharacter,
+    weapon: WeaponEntry
+  ) => {
+    const pending: PendingAttack = {
+      attackerTokenId: character.tokenId,
+      attackerName: character.stats.name,
+      weaponName: weapon.name || "Attack",
+      hitMod: weapon.hitMod ?? 0,
+      damageFormula: weapon.formula || "1d6",
       advantageMode: advMode,
       isSecret: isGM && secretRoll,
+      rollerName: playerName,
+      rollerColor: playerColor,
+      createdAt: Date.now(),
+    };
+
+    try {
+      localStorage.setItem(PENDING_ATTACK_STORAGE_KEY, JSON.stringify(pending));
+    } catch {
+      // Ignore storage errors
+    }
+
+    await OBR.broadcast.sendMessage(START_ATTACK_CHANNEL, pending, {
+      destination: "LOCAL",
     });
+
+    await OBR.tool.activateTool(TARGET_TOOL_ID);
+    await OBR.tool.activateMode(TARGET_TOOL_ID, TARGET_MODE_ID);
+
+    const modLabel =
+      pending.hitMod >= 0 ? `+${pending.hitMod}` : `${pending.hitMod}`;
+    await OBR.notification.show(
+      `Targeting: ${pending.attackerName} (${pending.weaponName} ${modLabel}) — Click an NPC token (Esc to cancel)`,
+      "INFO"
+    );
+
+    // Close the popover so the map is immediately unobstructed for clicking a target
+    await OBR.action.close();
+  };
+
+  const handleRollDuality = async () => {
+    const isSecret = isGM && secretRoll;
+    const basePayload = createDualityRoll({
+      rollerName: playerName,
+      rollerColor: playerColor,
+      characterName: activePcForDuality?.stats.name,
+      modifier: dualityMod,
+      advantageMode: advMode,
+      isSecret,
+    });
+
+    const willAddHope =
+      Boolean(activePcForDuality) &&
+      (basePayload.outcome === "hope" || basePayload.outcome === "critical");
+    const willAddFear =
+      Boolean(activePcForDuality) && basePayload.outcome === "fear";
+
+    const payload: RollPayload = {
+      ...basePayload,
+      hopeAdded: willAddHope,
+      fearAdded: willAddFear,
+    };
+
+    if (willAddHope && activePcForDuality) {
+      const action: GameActionPayload = {
+        actionId: makeId(),
+        pcHope: { tokenId: activePcForDuality.tokenId, delta: 1 },
+      };
+      await dispatchGameAction(action);
+    } else if (willAddFear) {
+      const action: GameActionPayload = {
+        actionId: makeId(),
+        dmFear: { delta: 1 },
+      };
+      await dispatchGameAction(action);
+    }
+
     await dispatchRoll(payload);
   };
 
@@ -358,7 +488,7 @@ export const App: React.FC = () => {
               className={`filter-btn ${filter === m ? "active" : ""}`}
               onClick={() => setFilter(m)}
             >
-              {m === "all" ? "Tümü" : m.toUpperCase()}
+              {m === "all" ? "All" : m.toUpperCase()}
             </button>
           ))}
         </div>
@@ -367,7 +497,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className={`pill-action-btn ${showDualityBar ? "active" : ""}`}
-            title="Daggerheart 2d12 Duality Zarı"
+            title="Daggerheart 2d12 Duality Dice"
             onClick={() => setShowDualityBar((v) => !v)}
           >
             <DiceIcon size={13} />
@@ -378,7 +508,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               className={`icon-btn ${addingGroup ? "active-accent" : ""}`}
-              title="Yeni Düşman / Karakter Grubu Oluştur"
+              title="Create Character / Encounter Group"
               onClick={() => setAddingGroup((v) => !v)}
             >
               <FolderPlusIcon />
@@ -391,8 +521,8 @@ export const App: React.FC = () => {
               className={`icon-btn ${allNpcsHidden ? "active-warn" : ""}`}
               title={
                 allNpcsHidden
-                  ? "Tüm NPC'leri Panelde Göster"
-                  : "Tüm NPC'leri Panelde Gizle"
+                  ? "Show All NPCs in Panel"
+                  : "Hide All NPCs in Panel"
               }
               onClick={() => setGroupVisibility(npcs, !allNpcsHidden)}
             >
@@ -408,7 +538,7 @@ export const App: React.FC = () => {
             type="text"
             autoFocus
             className="w-input"
-            placeholder="Grup adı (örn: Goblinler, Boss)..."
+            placeholder="Group name (e.g. Goblins, Boss)..."
             value={newGroupName}
             onChange={(e) => setNewGroupName(e.target.value)}
             onKeyDown={(e) => {
@@ -421,13 +551,32 @@ export const App: React.FC = () => {
             className="save-editor-btn"
             onClick={handleCreateGroup}
           >
-            Ekle
+            Add
           </button>
         </div>
       )}
 
       {showDualityBar && (
         <div className="duality-bar">
+          {pcs.length > 0 && (
+            <div className="duality-pc-row">
+              <span className="duality-pc-label">Roller PC</span>
+              <select
+                className="duality-pc-select"
+                value={activePcForDuality?.tokenId ?? ""}
+                onChange={(e) => handleSelectPc(e.target.value)}
+                title="Select your PC to automatically grant +1 Hope or +1 DM Fear on Duality rolls"
+              >
+                <option value="">None (Manual Hope/Fear)</option>
+                {pcs.map((pc) => (
+                  <option key={pc.tokenId} value={pc.tokenId}>
+                    {pc.stats.name} (Auto Hope/Fear)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="duality-controls">
             <label className="duality-mod-wrap">
               <span>Mod</span>
@@ -464,7 +613,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className={`secret-btn ${secretRoll ? "active" : ""}`}
-                title="Sadece GM görsün"
+                title="GM Secret Roll"
                 onClick={() => setSecretRoll((v) => !v)}
               >
                 GM
@@ -476,7 +625,7 @@ export const App: React.FC = () => {
               className="roll-now-btn"
               onClick={handleRollDuality}
             >
-              2d12 At
+              Roll 2d12
             </button>
           </div>
         </div>
@@ -485,101 +634,113 @@ export const App: React.FC = () => {
       <main className="cards-container">
         {!sceneReady ? (
           <div className="empty-state">
-            Sahne bekleniyor. Bir harita açtığında karakterler burada görünür.
-          </div>
-        ) : displayGroups.length === 0 ? (
-          <div className="empty-state">
-            Henüz karakter eklenmedi.
-            <br />
-            Haritadaki bir token&apos;a tıklayıp{" "}
-            <strong>Tracker&apos;a Ekle</strong> seçeneğini kullan.
+            Waiting for scene. Open a map to start tracking characters.
           </div>
         ) : (
-          displayGroups.map((grp) => {
-            const isCollapsed = !!collapsedGroups[grp.key];
-            const allHidden =
-              grp.items.length > 0 &&
-              grp.items.every((c) => c.stats.hiddenInPanel);
+          <>
+            {/* DM Fear Tracker Card */}
+            <FearCard
+              fear={fear}
+              isGM={isGM}
+              onChange={(next) => saveFearToScene(next)}
+            />
 
-            return (
-              <section key={grp.key} className="group-section">
-                <div className="group-header">
-                  <button
-                    type="button"
-                    className="group-toggle-btn"
-                    onClick={() => toggleGroupCollapse(grp.key)}
-                  >
-                    <span className="group-arrow">
-                      {isCollapsed ? "▸" : "▾"}
-                    </span>
-                    <span className="group-title">{grp.title}</span>
-                    <span className="group-count">{grp.items.length}</span>
-                  </button>
+            {displayGroups.length === 0 ? (
+              <div className="empty-state">
+                No characters tracked yet.
+                <br />
+                Click any token on the map and select{" "}
+                <strong>Add to Tracker</strong>.
+              </div>
+            ) : (
+              displayGroups.map((grp) => {
+                const isCollapsed = !!collapsedGroups[grp.key];
+                const allHidden =
+                  grp.items.length > 0 &&
+                  grp.items.every((c) => c.stats.hiddenInPanel);
 
-                  {isGM && (
-                    <div className="group-actions">
-                      {grp.items.length > 0 && (
-                        <button
-                          type="button"
-                          className={`icon-btn ${
-                            allHidden ? "active-warn" : ""
-                          }`}
-                          title={
-                            allHidden
-                              ? "Gruptakileri Oyunculara Göster"
-                              : "Gruptakileri Panelde Gizle"
-                          }
-                          onClick={() =>
-                            setGroupVisibility(grp.items, !allHidden)
-                          }
-                        >
-                          {allHidden ? (
-                            <EyeOffIcon size={13} />
-                          ) : (
-                            <EyeIcon size={13} />
+                return (
+                  <section key={grp.key} className="group-section">
+                    <div className="group-header">
+                      <button
+                        type="button"
+                        className="group-toggle-btn"
+                        onClick={() => toggleGroupCollapse(grp.key)}
+                      >
+                        <span className="group-arrow">
+                          {isCollapsed ? "▸" : "▾"}
+                        </span>
+                        <span className="group-title">{grp.title}</span>
+                        <span className="group-count">{grp.items.length}</span>
+                      </button>
+
+                      {isGM && (
+                        <div className="group-actions">
+                          {grp.items.length > 0 && (
+                            <button
+                              type="button"
+                              className={`icon-btn ${
+                                allHidden ? "active-warn" : ""
+                              }`}
+                              title={
+                                allHidden
+                                  ? "Show Group to Players"
+                                  : "Hide Group from Players"
+                              }
+                              onClick={() =>
+                                setGroupVisibility(grp.items, !allHidden)
+                              }
+                            >
+                              {allHidden ? (
+                                <EyeOffIcon size={13} />
+                              ) : (
+                                <EyeIcon size={13} />
+                              )}
+                            </button>
                           )}
-                        </button>
-                      )}
-                      {grp.isCustom && (
-                        <button
-                          type="button"
-                          className="icon-btn danger"
-                          title="Grubu Sil (Token'lar silinmez)"
-                          onClick={() => handleDeleteGroup(grp.title)}
-                        >
-                          <TrashIcon size={12} />
-                        </button>
+                          {grp.isCustom && (
+                            <button
+                              type="button"
+                              className="icon-btn danger"
+                              title="Delete Group (Tokens are kept)"
+                              onClick={() => handleDeleteGroup(grp.title)}
+                            >
+                              <TrashIcon size={12} />
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
-                  )}
-                </div>
 
-                {!isCollapsed && (
-                  <div className="group-cards">
-                    {grp.items.length === 0 ? (
-                      <div className="group-empty">
-                        Boş grup · Bir karakteri kalemle düzenleyip bu gruba ata.
+                    {!isCollapsed && (
+                      <div className="group-cards">
+                        {grp.items.length === 0 ? (
+                          <div className="group-empty">
+                            Empty group · Edit a character to assign it here.
+                          </div>
+                        ) : (
+                          grp.items.map((char) => (
+                            <CharacterCard
+                              key={char.tokenId}
+                              character={char}
+                              isGM={isGM}
+                              availableGroups={allGroupNames}
+                              onUpdate={updateCharacterStats}
+                              onRemove={removeCharacterFromTracker}
+                              onFocus={focusTokenOnMap}
+                              onRollWeapon={handleRollWeapon}
+                              onStartAttack={handleStartAttack}
+                              onEnsureGroup={handleEnsureGroup}
+                            />
+                          ))
+                        )}
                       </div>
-                    ) : (
-                      grp.items.map((char) => (
-                        <CharacterCard
-                          key={char.tokenId}
-                          character={char}
-                          isGM={isGM}
-                          availableGroups={allGroupNames}
-                          onUpdate={updateCharacterStats}
-                          onRemove={removeCharacterFromTracker}
-                          onFocus={focusTokenOnMap}
-                          onRollWeapon={handleRollWeapon}
-                          onEnsureGroup={handleEnsureGroup}
-                        />
-                      ))
                     )}
-                  </div>
-                )}
-              </section>
-            );
-          })
+                  </section>
+                );
+              })
+            )}
+          </>
         )}
       </main>
 
@@ -589,7 +750,7 @@ export const App: React.FC = () => {
             type="button"
             className="roll-latest-bar"
             onClick={() => setShowFullLog((v) => !v)}
-            title="Zar geçmişini aç / kapat"
+            title="Toggle Roll History"
           >
             <RollLine roll={latestRoll} />
             <span className="log-count">
@@ -631,6 +792,27 @@ const RollLine: React.FC<{ roll: RollPayload }> = ({ roll }) => {
     );
   }
 
+  if (roll.kind === "attack") {
+    return (
+      <div className="roll-line">
+        {roll.isSecret && <span className="roll-gm-badge">GM</span>}
+        <span className="roll-who">
+          {roll.attackerName} → {roll.targetName}
+        </span>
+        <span className={`roll-total outcome-${roll.outcome}`}>
+          {roll.attackTotal}
+        </span>
+        {roll.isHit ? (
+          <span className="roll-hit-tag">
+            {roll.outcome === "critical" ? "CRIT " : ""}HIT · {roll.damageTotal} dmg (-{roll.hpLost} HP)
+          </span>
+        ) : (
+          <span className="roll-miss-tag">MISS</span>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="roll-line">
       {roll.isSecret && <span className="roll-gm-badge">GM</span>}
@@ -638,7 +820,7 @@ const RollLine: React.FC<{ roll: RollPayload }> = ({ roll }) => {
       <span className={`roll-total outcome-${roll.outcome}`}>{roll.total}</span>
       <span className={`roll-outcome outcome-${roll.outcome}`}>
         {roll.outcome === "critical"
-          ? "KRİTİK"
+          ? "CRIT"
           : roll.outcome === "hope"
           ? "HOPE"
           : "FEAR"}
