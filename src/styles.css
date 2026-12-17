@@ -1638,3 +1638,218 @@ input[type="number"] {
   border-color: #fb923c;
   color: #ffedd5;
 }
+/* ==================== TOP-BAR ADVANTAGE TOGGLE ==================== */
+.top-adv-toggle button {
+  padding: 3px 6px;
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+/* ==================== GM ATTACKS CARD ==================== */
+.gm-attacks-card {
+  background: #171a23;
+  border: 1px solid #2b3142;
+  border-left: 3px solid var(--npc);
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.gm-attacks-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  background: #1d212d;
+  border-bottom: 1px solid #282e3e;
+}
+
+.gm-attacks-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f3f4f6;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+}
+
+.gm-attacks-count {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.gm-attacks-header-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gm-adv-toggle button {
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.gm-add-btn {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.gm-attacks-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 7px;
+}
+
+.gm-attack-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 4px 3px 7px;
+}
+
+.gm-attack-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gm-attack-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.gm-attack-edit-row {
+  display: grid;
+  grid-template-columns: 1.2fr 44px 0.9fr 22px 22px;
+  gap: 4px;
+  align-items: center;
+}
+
+.gm-attacks-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 4px 6px;
+}
+
+/* ==================== FLAT LIST & GM DRAG & DROP ==================== */
+.flat-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: -2px;
+  color: #64748b;
+  cursor: grab;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.drag-handle:hover {
+  color: #cbd5e1;
+}
+
+.char-card.is-dragging {
+  opacity: 0.45;
+}
+
+.char-card.drop-before {
+  box-shadow: 0 -2px 0 0 var(--accent);
+}
+
+.char-card.drop-after {
+  box-shadow: 0 2px 0 0 var(--accent);
+}
+
+.group-section.drop-into > .group-header {
+  border-color: var(--accent);
+  background: rgba(99, 102, 241, 0.16);
+}
+
+.ungrouped-drop-zone {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 6px 8px;
+  border: 1.5px dashed var(--border);
+  border-radius: 6px;
+  background: rgba(99, 102, 241, 0.06);
+}
+
+.ungrouped-drop-zone.is-active {
+  border-color: var(--accent);
+  color: #c7d2fe;
+  background: rgba(99, 102, 241, 0.18);
+}
+
+/* ==================== MULTI-TARGET & GM ROLL TOAST ==================== */
+.chip-d20 {
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+
+.toast-targets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 152px;
+  overflow-y: auto;
+  padding-top: 2px;
+}
+
+.toast-target-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #171b26;
+  border: 1px solid #282f40;
+  border-radius: 5px;
+  padding: 2px 7px;
+  min-height: 22px;
+}
+
+.toast-target-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f3f4f6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toast-target-def {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}

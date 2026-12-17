@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import OBR from "@owlbear-rodeo/sdk";
 import {
+  AttackRollPayload,
+  LAST_TOAST_STORAGE_KEY,
+  LOCAL_ROLL_LOG_CHANNEL,
   ROLL_BROADCAST_CHANNEL,
   ROLL_POPOVER_ID,
   RollPayload,
@@ -10,11 +13,52 @@ function parseInitialRoll(): RollPayload | null {
   try {
     const params = new URLSearchParams(window.location.search);
     const raw = params.get("r");
-    if (!raw) return null;
-    return JSON.parse(raw) as RollPayload;
+    if (raw) {
+      return JSON.parse(raw) as RollPayload;
+    }
+    const id = params.get("id");
+    if (id) {
+      const stored = localStorage.getItem(LAST_TOAST_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored) as RollPayload;
+        if (parsed && parsed.id === id) {
+          return parsed;
+        }
+      }
+    }
+    return null;
   } catch {
     return null;
   }
+}
+
+function renderDamageBreakdown(roll: AttackRollPayload) {
+  return (
+    <div className="toast-dmg-detail">
+      {(roll.damageTerms ?? []).map((t, idx) => {
+        const signStr =
+          idx === 0
+            ? t.sign < 0
+              ? "-"
+              : ""
+            : t.sign < 0
+            ? " - "
+            : " + ";
+        return (
+          <span key={idx}>
+            {signStr}
+            {t.rolls ? `[${t.rolls.join(",")}]` : t.subtotal}
+          </span>
+        );
+      })}
+      {(roll.critBonusDamage ?? 0) > 0 && (
+        <span className="toast-crit-bonus">
+          {" "}
+          + Crit {roll.critBonusDamage}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export const RollToastApp: React.FC = () => {
@@ -27,9 +71,19 @@ export const RollToastApp: React.FC = () => {
   };
 
   useEffect(() => {
-    let unsub: (() => void) | null = null;
+    let unsubRemote: (() => void) | null = null;
+    let unsubLocal: (() => void) | null = null;
     OBR.onReady(() => {
-      unsub = OBR.broadcast.onMessage(ROLL_BROADCAST_CHANNEL, (event) => {
+      unsubRemote = OBR.broadcast.onMessage(
+        ROLL_BROADCAST_CHANNEL,
+        (event) => {
+          const payload = event.data as RollPayload;
+          if (payload && payload.id) {
+            setRoll(payload);
+          }
+        }
+      );
+      unsubLocal = OBR.broadcast.onMessage(LOCAL_ROLL_LOG_CHANNEL, (event) => {
         const payload = event.data as RollPayload;
         if (payload && payload.id) {
           setRoll(payload);
@@ -37,7 +91,8 @@ export const RollToastApp: React.FC = () => {
       });
     });
     return () => {
-      unsub?.();
+      unsubRemote?.();
+      unsubLocal?.();
     };
   }, []);
 
@@ -46,7 +101,12 @@ export const RollToastApp: React.FC = () => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
     }
-    const duration = roll.kind === "attack" ? 9000 : 7500;
+    const duration =
+      roll.kind === "attack"
+        ? roll.targets.length > 1
+          ? 11000
+          : 9000
+        : 7500;
     timerRef.current = window.setTimeout(() => {
       closeToast();
     }, duration);
@@ -60,14 +120,85 @@ export const RollToastApp: React.FC = () => {
 
   if (!roll) return null;
 
-  const toneClass =
-    roll.kind === "weapon"
-      ? "toast-weapon"
-      : roll.kind === "attack"
-      ? roll.isHit
-        ? `toast-${roll.outcome}`
-        : "toast-miss"
-      : `toast-${roll.outcome}`;
+  const isMultiAttack =
+    roll.kind === "attack" &&
+    Array.isArray(roll.targets) &&
+    roll.targets.length > 1;
+  const singleTarget =
+    roll.kind === "attack" && Array.isArray(roll.targets)
+      ? roll.targets[0]
+      : undefined;
+
+  let toneClass = "toast-weapon";
+  if (roll.kind === "duality") {
+    toneClass = `toast-${roll.outcome}`;
+  } else if (roll.kind === "attack") {
+    if (!roll.anyHit) {
+      toneClass = "toast-miss";
+    } else if (roll.isCritical) {
+      toneClass = "toast-critical";
+    } else if (roll.attackSource === "gm") {
+      toneClass = "toast-weapon";
+    } else {
+      toneClass = `toast-${roll.outcome ?? "hope"}`;
+    }
+  }
+
+  const renderAttackChips = (attack: AttackRollPayload) => {
+    if (attack.attackSource === "gm") {
+      const rolls = attack.d20Rolls ?? [];
+      const advMode = attack.gmAdvantageMode ?? "none";
+      const d20Label =
+        advMode === "adv" && rolls.length === 2
+          ? `ADV: ${attack.d20Chosen} (${rolls[0]}, ${rolls[1]})`
+          : advMode === "dis" && rolls.length === 2
+          ? `DIS: ${attack.d20Chosen} (${rolls[0]}, ${rolls[1]})`
+          : `d20: ${attack.d20Chosen ?? rolls[0] ?? 0}`;
+
+      const chipClass =
+        advMode === "adv"
+          ? "chip-adv"
+          : advMode === "dis"
+          ? "chip-dis"
+          : "chip-d20";
+
+      return (
+        <div className="toast-chips">
+          <span className={`die-chip ${chipClass}`}>{d20Label}</span>
+          {attack.hitMod !== 0 && (
+            <span className="die-chip chip-mod">
+              {attack.hitMod > 0 ? `+${attack.hitMod}` : attack.hitMod}
+            </span>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div className="toast-chips">
+        <span className="die-chip chip-hope">H: {attack.hopeDie}</span>
+        <span className="die-chip chip-fear">F: {attack.fearDie}</span>
+        {attack.advantageDie && (
+          <span
+            className={`die-chip ${
+              attack.advantageDie.mode === "adv" ? "chip-adv" : "chip-dis"
+            }`}
+          >
+            {attack.advantageDie.mode === "adv" ? "+" : "-"}
+            {attack.advantageDie.value}
+          </span>
+        )}
+        {attack.hitMod !== 0 && (
+          <span className="die-chip chip-mod">
+            {attack.hitMod > 0 ? `+${attack.hitMod}` : attack.hitMod}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const defLabel =
+    roll.kind === "attack" && roll.attackSource === "gm" ? "EVA" : "DIF";
 
   return (
     <div
@@ -82,7 +213,9 @@ export const RollToastApp: React.FC = () => {
             {roll.kind === "weapon"
               ? roll.characterName
               : roll.kind === "attack"
-              ? `${roll.attackerName} → ${roll.targetName}`
+              ? isMultiAttack
+                ? `${roll.attackerName} → ${roll.targets.length} Targets`
+                : `${roll.attackerName} → ${singleTarget?.targetName ?? "Target"}`
               : roll.characterName || roll.rollerName}
           </span>
           <span className="toast-sub">
@@ -103,7 +236,7 @@ export const RollToastApp: React.FC = () => {
         </button>
       </div>
 
-      {/* Attack Roll Layout */}
+      {/* Attack Roll Layout (Single & Multi-Target, PC & GM) */}
       {roll.kind === "attack" ? (
         <div className="toast-attack-wrap">
           <div className="toast-body-row">
@@ -111,20 +244,43 @@ export const RollToastApp: React.FC = () => {
 
             <div className="toast-breakdown">
               <div className="toast-status-line">
-                <span
-                  className={`toast-hit-badge ${
-                    roll.isHit ? "is-hit" : "is-miss"
-                  }`}
-                >
-                  {roll.outcome === "critical"
-                    ? "CRIT HIT"
-                    : roll.isHit
-                    ? "HIT"
-                    : "MISS"}
-                </span>
-                <span className="toast-vs-dif">
-                  vs DIF {roll.targetDifficulty}
-                </span>
+                {isMultiAttack ? (
+                  <span
+                    className={`toast-hit-badge ${
+                      roll.anyHit ? "is-hit" : "is-miss"
+                    }`}
+                  >
+                    {roll.isCritical
+                      ? `CRIT · ${
+                          roll.targets.filter((t) => t.isHit).length
+                        }/${roll.targets.length} HIT`
+                      : roll.anyHit
+                      ? `${roll.targets.filter((t) => t.isHit).length}/${
+                          roll.targets.length
+                        } HIT`
+                      : "ALL MISS"}
+                  </span>
+                ) : (
+                  <>
+                    <span
+                      className={`toast-hit-badge ${
+                        roll.anyHit ? "is-hit" : "is-miss"
+                      }`}
+                    >
+                      {roll.isCritical
+                        ? "CRIT HIT"
+                        : roll.anyHit
+                        ? "HIT"
+                        : "MISS"}
+                    </span>
+                    {singleTarget && (
+                      <span className="toast-vs-dif">
+                        vs {defLabel} {singleTarget.defense}
+                      </span>
+                    )}
+                  </>
+                )}
+
                 {roll.hopeAdded && (
                   <span className="toast-auto-badge auto-hope">+1 HOPE</span>
                 )}
@@ -133,62 +289,46 @@ export const RollToastApp: React.FC = () => {
                 )}
               </div>
 
-              <div className="toast-chips">
-                <span className="die-chip chip-hope">H: {roll.hopeDie}</span>
-                <span className="die-chip chip-fear">F: {roll.fearDie}</span>
-                {roll.advantageDie && (
-                  <span
-                    className={`die-chip ${
-                      roll.advantageDie.mode === "adv"
-                        ? "chip-adv"
-                        : "chip-dis"
-                    }`}
-                  >
-                    {roll.advantageDie.mode === "adv" ? "+" : "-"}
-                    {roll.advantageDie.value}
-                  </span>
-                )}
-                {roll.hitMod !== 0 && (
-                  <span className="die-chip chip-mod">
-                    {roll.hitMod > 0 ? `+${roll.hitMod}` : roll.hitMod}
-                  </span>
-                )}
-              </div>
+              {renderAttackChips(roll)}
             </div>
           </div>
 
-          {roll.isHit && (
+          {roll.anyHit && (
             <div className="toast-damage-strip">
               <div className="toast-dmg-left">
                 <span className="toast-dmg-total">{roll.damageTotal} DMG</span>
-                <span className={`toast-sev-badge sev-${roll.severity}`}>
-                  {roll.severity?.toUpperCase()} · −{roll.hpLost} HP
-                </span>
-              </div>
-              <div className="toast-dmg-detail">
-                {(roll.damageTerms ?? []).map((t, idx) => {
-                  const signStr =
-                    idx === 0
-                      ? t.sign < 0
-                        ? "-"
-                        : ""
-                      : t.sign < 0
-                      ? " - "
-                      : " + ";
-                  return (
-                    <span key={idx}>
-                      {signStr}
-                      {t.rolls ? `[${t.rolls.join(",")}]` : t.subtotal}
-                    </span>
-                  );
-                })}
-                {(roll.critBonusDamage ?? 0) > 0 && (
-                  <span className="toast-crit-bonus">
-                    {" "}
-                    + Crit {roll.critBonusDamage}
+                {!isMultiAttack && singleTarget?.isHit && (
+                  <span
+                    className={`toast-sev-badge sev-${singleTarget.severity}`}
+                  >
+                    {singleTarget.severity?.toUpperCase()} · −
+                    {singleTarget.hpLost} HP
                   </span>
                 )}
               </div>
+              {renderDamageBreakdown(roll)}
+            </div>
+          )}
+
+          {isMultiAttack && (
+            <div className="toast-targets-list">
+              {roll.targets.map((t) => (
+                <div key={t.tokenId} className="toast-target-row">
+                  <span className="toast-target-name" title={t.targetName}>
+                    {t.targetName}
+                  </span>
+                  <span className="toast-target-def">
+                    {defLabel} {t.defense}
+                  </span>
+                  {t.isHit ? (
+                    <span className={`toast-sev-badge sev-${t.severity}`}>
+                      {t.severity?.toUpperCase()} · −{t.hpLost} HP
+                    </span>
+                  ) : (
+                    <span className="toast-hit-badge is-miss">MISS</span>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>

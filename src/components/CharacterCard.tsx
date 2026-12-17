@@ -24,7 +24,18 @@ import { NumInput } from "./NumInput";
 interface CharacterCardProps {
   character: TrackedCharacter;
   isGM: boolean;
-  availableGroups: string[];
+  isDragging?: boolean;
+  dropPosition?: "before" | "after" | null;
+  onDragStartCard?: (tokenId: string) => void;
+  onDragOverCard?: (
+    e: React.DragEvent<HTMLDivElement>,
+    tokenId: string
+  ) => void;
+  onDropOnCard?: (
+    e: React.DragEvent<HTMLDivElement>,
+    tokenId: string
+  ) => void;
+  onDragEndCard?: () => void;
   onUpdate: (
     tokenId: string,
     updater: (prev: DaggerheartStats) => DaggerheartStats
@@ -33,7 +44,6 @@ interface CharacterCardProps {
   onFocus: (tokenId: string) => void;
   onRollWeapon: (character: TrackedCharacter, weapon: WeaponEntry) => void;
   onStartAttack: (character: TrackedCharacter, weapon: WeaponEntry) => void;
-  onEnsureGroup: (groupName: string) => void;
 }
 
 type PoolKey = "hp" | "stress" | "armor" | "hope";
@@ -46,31 +56,34 @@ function formatHitMod(mod: number | undefined): string {
 export const CharacterCard: React.FC<CharacterCardProps> = ({
   character,
   isGM,
-  availableGroups,
+  isDragging = false,
+  dropPosition = null,
+  onDragStartCard,
+  onDragOverCard,
+  onDropOnCard,
+  onDragEndCard,
   onUpdate,
   onRemove,
   onFocus,
   onRollWeapon,
   onStartAttack,
-  onEnsureGroup,
 }) => {
   const { tokenId, imageUrl, stats } = character;
   const [editing, setEditing] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
   const [draftName, setDraftName] = useState(stats.name);
-  const [draftGroup, setDraftGroup] = useState(stats.group || "");
   const [draftWeapons, setDraftWeapons] = useState<WeaponEntry[]>(stats.weapons);
 
   useEffect(() => {
     if (!editing) {
       setDraftName(stats.name);
-      setDraftGroup(stats.group || "");
       setDraftWeapons(stats.weapons);
     }
-  }, [editing, stats.name, stats.group, stats.weapons]);
+  }, [editing, stats.name, stats.weapons]);
 
   const canEdit = isGM || stats.type === "pc";
+  const canDrag = isGM && !editing;
 
   const patch = (fn: (prev: DaggerheartStats) => DaggerheartStats) => {
     if (!canEdit) return;
@@ -79,7 +92,6 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
 
   const openEditor = () => {
     setDraftName(stats.name);
-    setDraftGroup(stats.group || "");
     setDraftWeapons(
       stats.weapons.length > 0 ? stats.weapons.map((w) => ({ ...w })) : []
     );
@@ -89,7 +101,6 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
 
   const commitEditor = () => {
     const cleanedName = draftName.trim() || stats.name;
-    const cleanedGroup = draftGroup.trim();
     const cleanedWeapons = draftWeapons
       .map((w) => ({
         id: w.id,
@@ -107,14 +118,9 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
         formula: w.formula || "1d6",
       }));
 
-    if (isGM && cleanedGroup) {
-      onEnsureGroup(cleanedGroup);
-    }
-
     patch((prev) => ({
       ...prev,
       name: cleanedName,
-      group: isGM ? cleanedGroup : prev.group,
       weapons: cleanedWeapons,
     }));
 
@@ -194,6 +200,21 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
     setDraftWeapons((prev) => prev.filter((w) => w.id !== weaponId));
   };
 
+  const handleDragStart = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canDrag) {
+      e.preventDefault();
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest("input, button, select, textarea")) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", tokenId);
+    onDragStartCard?.(tokenId);
+  };
+
   const renderThresholdsCell = () => (
     <div
       className="stat-cell thresholds-cell"
@@ -263,10 +284,29 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
     <div
       className={`char-card ${stats.type} ${
         stats.hiddenInPanel ? "is-hidden-gm" : ""
-      } ${collapsed ? "is-collapsed" : ""}`}
+      } ${collapsed ? "is-collapsed" : ""} ${
+        isDragging ? "is-dragging" : ""
+      } ${dropPosition === "before" ? "drop-before" : ""} ${
+        dropPosition === "after" ? "drop-after" : ""
+      }`}
+      draggable={canDrag}
+      onDragStart={handleDragStart}
+      onDragOver={isGM ? (e) => onDragOverCard?.(e, tokenId) : undefined}
+      onDrop={isGM ? (e) => onDropOnCard?.(e, tokenId) : undefined}
+      onDragEnd={isGM ? onDragEndCard : undefined}
     >
       {/* Compact Header */}
       <div className="card-header">
+        {canDrag && (
+          <span
+            className="drag-handle"
+            title="Drag to reorder or move between groups"
+            aria-hidden="true"
+          >
+            ⋮⋮
+          </span>
+        )}
+
         <button
           type="button"
           className="collapse-btn"
@@ -376,7 +416,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
             <button
               type="button"
               className={`icon-btn ${editing ? "active-confirm" : ""}`}
-              title={editing ? "Save (Enter)" : "Edit Name, Group & Weapons"}
+              title={editing ? "Save (Enter)" : "Edit Name & Weapons"}
               onClick={() => (editing ? commitEditor() : openEditor())}
             >
               {editing ? <CheckIcon /> : <PencilIcon />}
@@ -623,9 +663,9 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                     <button
                       type="button"
                       className="weapon-attack-btn"
-                      title={`Target an NPC on the map (2d12 ${formatHitMod(
+                      title={`Target NPC(s) on map (2d12 ${formatHitMod(
                         w.hitMod
-                      )} -> ${w.formula})`}
+                      )} -> ${w.formula}) · Shift+Click for multi-target`}
                       onClick={() => onStartAttack(character, w)}
                     >
                       <SwordIcon size={12} />
@@ -651,26 +691,6 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
           {/* Edit Mode */}
           {editing && canEdit && (
             <div className="weapons-editor">
-              {isGM && (
-                <div className="group-assign-row">
-                  <span className="editor-mini-label">Group</span>
-                  <input
-                    type="text"
-                    list={`dh-groups-${tokenId}`}
-                    className="w-input"
-                    placeholder="Ungrouped (or type a group name)"
-                    value={draftGroup}
-                    onChange={(e) => setDraftGroup(e.target.value)}
-                    onKeyDown={handleEditorKeyDown}
-                  />
-                  <datalist id={`dh-groups-${tokenId}`}>
-                    {availableGroups.map((g) => (
-                      <option key={g} value={g} />
-                    ))}
-                  </datalist>
-                </div>
-              )}
-
               {draftWeapons.length > 0 && (
                 <div
                   className={`weapon-edit-headers ${

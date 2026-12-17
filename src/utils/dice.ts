@@ -1,6 +1,7 @@
 import {
   AdvantageMode,
   AttackRollPayload,
+  AttackTargetResult,
   DamageSeverity,
   DamageThresholds,
   DiceTermResult,
@@ -179,19 +180,31 @@ export function createDualityRoll(params: {
   };
 }
 
+export interface AttackTargetInput {
+  tokenId: string;
+  name: string;
+  defense: number;
+  thresholds: DamageThresholds;
+}
+
+/**
+ * PC attack roll (single or multi-target):
+ * Rolls ONE 2d12 Duality attack roll and ONE shared damage roll (if any target is hit).
+ * Evaluates each target's Difficulty and Damage Thresholds individually.
+ */
 export function createAttackRoll(params: {
   rollerName: string;
   rollerColor: string;
   attackerName: string;
-  targetName: string;
   weaponName: string;
   hitMod: number;
   damageFormula: string;
   advantageMode: AdvantageMode;
-  targetDifficulty: number;
-  targetThresholds: DamageThresholds;
+  targets: AttackTargetInput[];
   isSecret: boolean;
 }): AttackRollPayload | null {
+  if (params.targets.length === 0) return null;
+
   const hopeDie = rollDie(12);
   const fearDie = rollDie(12);
 
@@ -215,31 +228,43 @@ export function createAttackRoll(params: {
     outcome = "fear";
   }
 
-  // Critical hits automatically succeed regardless of target Difficulty
-  const isHit =
-    outcome === "critical" || attackTotal >= params.targetDifficulty;
-
+  const isCritical = outcome === "critical";
   const hopeAdded = outcome === "hope" || outcome === "critical";
   const fearAdded = outcome === "fear";
 
-  if (!isHit) {
+  const preliminaryHits = params.targets.map((t) => ({
+    target: t,
+    isHit: isCritical || attackTotal >= t.defense,
+  }));
+
+  const anyHit = preliminaryHits.some((h) => h.isHit);
+
+  if (!anyHit) {
+    const targets: AttackTargetResult[] = preliminaryHits.map(({ target }) => ({
+      tokenId: target.tokenId,
+      targetName: target.name,
+      defense: target.defense,
+      isHit: false,
+    }));
+
     return {
       id: makeId(),
       kind: "attack",
+      attackSource: "pc",
       timestamp: Date.now(),
       rollerName: params.rollerName,
       rollerColor: params.rollerColor,
       attackerName: params.attackerName,
-      targetName: params.targetName,
       weaponName: params.weaponName || "Attack",
-      targetDifficulty: params.targetDifficulty,
+      targets,
       hopeDie,
       fearDie,
       advantageDie,
+      outcome,
+      isCritical,
       hitMod: params.hitMod,
       attackTotal,
-      outcome,
-      isHit: false,
+      anyHit: false,
       hopeAdded,
       fearAdded,
       isSecret: params.isSecret,
@@ -250,38 +275,190 @@ export function createAttackRoll(params: {
   if (!dmgRoll) return null;
 
   // Daggerheart critical damage adds the maximum value of the weapon's damage dice
-  const critBonusDamage = outcome === "critical" ? dmgRoll.maxDiceSum : 0;
+  const critBonusDamage = isCritical ? dmgRoll.maxDiceSum : 0;
   const damageTotal = Math.max(0, dmgRoll.total + critBonusDamage);
-  const { severity, hpLost } = evaluateDamageThresholds(
-    damageTotal,
-    params.targetThresholds
+
+  const targets: AttackTargetResult[] = preliminaryHits.map(
+    ({ target, isHit }) => {
+      if (!isHit) {
+        return {
+          tokenId: target.tokenId,
+          targetName: target.name,
+          defense: target.defense,
+          isHit: false,
+        };
+      }
+      const { severity, hpLost } = evaluateDamageThresholds(
+        damageTotal,
+        target.thresholds
+      );
+      return {
+        tokenId: target.tokenId,
+        targetName: target.name,
+        defense: target.defense,
+        isHit: true,
+        severity,
+        hpLost,
+      };
+    }
   );
 
   return {
     id: makeId(),
     kind: "attack",
+    attackSource: "pc",
     timestamp: Date.now(),
     rollerName: params.rollerName,
     rollerColor: params.rollerColor,
     attackerName: params.attackerName,
-    targetName: params.targetName,
     weaponName: params.weaponName || "Attack",
-    targetDifficulty: params.targetDifficulty,
+    targets,
     hopeDie,
     fearDie,
     advantageDie,
+    outcome,
+    isCritical,
     hitMod: params.hitMod,
     attackTotal,
-    outcome,
-    isHit: true,
+    anyHit: true,
     damageFormula: params.damageFormula.trim(),
     damageTerms: dmgRoll.terms,
     critBonusDamage,
     damageTotal,
-    severity,
-    hpLost,
     hopeAdded,
     fearAdded,
+    isSecret: params.isSecret,
+  };
+}
+
+/**
+ * GM Adversary attack roll (single or multi-target):
+ * Rolls ONE 1d20 (or 2d20 keep high/low for ADV/DIS) + Mod against each PC's Evasion.
+ * Natural 20 automatically hits and adds maximum weapon dice value to damage.
+ * Rolls ONE shared damage roll if any target is hit, and evaluates each PC's thresholds separately.
+ */
+export function createGmAttackRoll(params: {
+  rollerName: string;
+  rollerColor: string;
+  attackerName: string;
+  hitMod: number;
+  damageFormula: string;
+  advantageMode: AdvantageMode;
+  targets: AttackTargetInput[];
+  isSecret: boolean;
+}): AttackRollPayload | null {
+  if (params.targets.length === 0) return null;
+
+  let d20Rolls: number[];
+  let d20Chosen: number;
+
+  if (params.advantageMode === "adv") {
+    const r1 = rollDie(20);
+    const r2 = rollDie(20);
+    d20Rolls = [r1, r2];
+    d20Chosen = Math.max(r1, r2);
+  } else if (params.advantageMode === "dis") {
+    const r1 = rollDie(20);
+    const r2 = rollDie(20);
+    d20Rolls = [r1, r2];
+    d20Chosen = Math.min(r1, r2);
+  } else {
+    const r1 = rollDie(20);
+    d20Rolls = [r1];
+    d20Chosen = r1;
+  }
+
+  const isCritical = d20Chosen === 20;
+  const attackTotal = d20Chosen + params.hitMod;
+
+  const preliminaryHits = params.targets.map((t) => ({
+    target: t,
+    isHit: isCritical || attackTotal >= t.defense,
+  }));
+
+  const anyHit = preliminaryHits.some((h) => h.isHit);
+
+  if (!anyHit) {
+    const targets: AttackTargetResult[] = preliminaryHits.map(({ target }) => ({
+      tokenId: target.tokenId,
+      targetName: target.name,
+      defense: target.defense,
+      isHit: false,
+    }));
+
+    return {
+      id: makeId(),
+      kind: "attack",
+      attackSource: "gm",
+      timestamp: Date.now(),
+      rollerName: params.rollerName,
+      rollerColor: params.rollerColor,
+      attackerName: params.attackerName,
+      weaponName: "GM Attack",
+      targets,
+      d20Rolls,
+      d20Chosen,
+      gmAdvantageMode: params.advantageMode,
+      isCritical,
+      hitMod: params.hitMod,
+      attackTotal,
+      anyHit: false,
+      isSecret: params.isSecret,
+    };
+  }
+
+  const dmgRoll = rollFormula(params.damageFormula);
+  if (!dmgRoll) return null;
+
+  const critBonusDamage = isCritical ? dmgRoll.maxDiceSum : 0;
+  const damageTotal = Math.max(0, dmgRoll.total + critBonusDamage);
+
+  const targets: AttackTargetResult[] = preliminaryHits.map(
+    ({ target, isHit }) => {
+      if (!isHit) {
+        return {
+          tokenId: target.tokenId,
+          targetName: target.name,
+          defense: target.defense,
+          isHit: false,
+        };
+      }
+      const { severity, hpLost } = evaluateDamageThresholds(
+        damageTotal,
+        target.thresholds
+      );
+      return {
+        tokenId: target.tokenId,
+        targetName: target.name,
+        defense: target.defense,
+        isHit: true,
+        severity,
+        hpLost,
+      };
+    }
+  );
+
+  return {
+    id: makeId(),
+    kind: "attack",
+    attackSource: "gm",
+    timestamp: Date.now(),
+    rollerName: params.rollerName,
+    rollerColor: params.rollerColor,
+    attackerName: params.attackerName,
+    weaponName: "GM Attack",
+    targets,
+    d20Rolls,
+    d20Chosen,
+    gmAdvantageMode: params.advantageMode,
+    isCritical,
+    hitMod: params.hitMod,
+    attackTotal,
+    anyHit: true,
+    damageFormula: params.damageFormula.trim(),
+    damageTerms: dmgRoll.terms,
+    critBonusDamage,
+    damageTotal,
     isSecret: params.isSecret,
   };
 }
@@ -312,8 +489,19 @@ export function formatRollNotification(
     return `${prefix}${who} · Duality: ${roll.total} (${outcomeLabel}) [H:${roll.hopeDie} / F:${roll.fearDie}]`;
   }
 
-  const resultLabel = roll.isHit
-    ? `${roll.outcome === "critical" ? "CRIT " : ""}HIT -> ${roll.damageTotal} dmg (-${roll.hpLost} HP)`
-    : `MISS vs DIF ${roll.targetDifficulty}`;
-  return `${prefix}${roll.attackerName} -> ${roll.targetName} (${roll.weaponName}): ${roll.attackTotal} (${resultLabel})`;
+  const defLabel = roll.attackSource === "gm" ? "EVA" : "DIF";
+
+  if (roll.targets.length === 1) {
+    const t = roll.targets[0];
+    const resultLabel = t.isHit
+      ? `${roll.isCritical ? "CRIT " : ""}HIT -> ${roll.damageTotal} dmg (-${t.hpLost} HP)`
+      : `MISS vs ${defLabel} ${t.defense}`;
+    return `${prefix}${roll.attackerName} -> ${t.targetName} (${roll.weaponName}): ${roll.attackTotal} (${resultLabel})`;
+  }
+
+  const hitCount = roll.targets.filter((t) => t.isHit).length;
+  const summary = roll.anyHit
+    ? `${roll.isCritical ? "CRIT " : ""}${hitCount}/${roll.targets.length} HIT -> ${roll.damageTotal} dmg`
+    : `ALL MISS (${roll.targets.length} targets)`;
+  return `${prefix}${roll.attackerName} (${roll.weaponName}): ${roll.attackTotal} (${summary})`;
 }

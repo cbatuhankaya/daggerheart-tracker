@@ -2,7 +2,9 @@ export const EXTENSION_ID = "com.daggerheart.tracker";
 export const STATS_METADATA_KEY = `${EXTENSION_ID}/stats`;
 export const OVERLAY_METADATA_KEY = `${EXTENSION_ID}/overlay`;
 export const GROUPS_METADATA_KEY = `${EXTENSION_ID}/groups`;
+export const ORDER_METADATA_KEY = `${EXTENSION_ID}/order`;
 export const FEAR_METADATA_KEY = `${EXTENSION_ID}/fear`;
+export const GM_ATTACKS_METADATA_KEY = `${EXTENSION_ID}/gm-attacks`;
 
 export const ROLL_BROADCAST_CHANNEL = `${EXTENSION_ID}/rolls`;
 export const LOCAL_ROLL_LOG_CHANNEL = `${EXTENSION_ID}/local-roll-log`;
@@ -16,10 +18,14 @@ export const TARGET_MODE_ID = `${EXTENSION_ID}/target-mode`;
 export const PENDING_ATTACK_STORAGE_KEY = `${EXTENSION_ID}/pending-attack`;
 export const ROLL_LOG_STORAGE_KEY = `${EXTENSION_ID}/roll-log`;
 export const SELECTED_PC_STORAGE_KEY = `${EXTENSION_ID}/selected-pc`;
+export const LAST_PC_ATTACK_ID_KEY = `${EXTENSION_ID}/last-pc-attack-id`;
+export const LAST_GM_ATTACK_ID_KEY = `${EXTENSION_ID}/last-gm-attack-id`;
+export const LAST_TOAST_STORAGE_KEY = `${EXTENSION_ID}/last-toast`;
 
 export const MAX_FEAR = 12;
 
 export type CharacterType = "pc" | "npc";
+export type AttackSource = "pc" | "gm";
 export type AdvantageMode = "none" | "adv" | "dis";
 export type DualityOutcome = "critical" | "hope" | "fear";
 export type DamageSeverity = "none" | "minor" | "major" | "severe";
@@ -39,6 +45,13 @@ export interface WeaponEntry {
   name: string;
   formula: string;
   hitMod?: number;
+}
+
+export interface GmAttackEntry {
+  id: string;
+  name: string;
+  hitMod: number;
+  formula: string;
 }
 
 export interface DaggerheartStats {
@@ -118,29 +131,43 @@ export interface DualityRollPayload {
   isSecret: boolean;
 }
 
+export interface AttackTargetResult {
+  tokenId: string;
+  targetName: string;
+  defense: number;
+  isHit: boolean;
+  severity?: DamageSeverity;
+  hpLost?: number;
+}
+
 export interface AttackRollPayload {
   id: string;
   kind: "attack";
+  attackSource: AttackSource;
   timestamp: number;
   rollerName: string;
   rollerColor: string;
   attackerName: string;
-  targetName: string;
   weaponName: string;
-  targetDifficulty: number;
-  hopeDie: number;
-  fearDie: number;
+  targets: AttackTargetResult[];
+  // PC Duality attack fields
+  hopeDie?: number;
+  fearDie?: number;
   advantageDie?: { mode: "adv" | "dis"; value: number };
+  outcome?: DualityOutcome;
+  // GM Adversary d20 attack fields
+  d20Rolls?: number[];
+  d20Chosen?: number;
+  gmAdvantageMode?: AdvantageMode;
+  isCritical?: boolean;
+  // Shared roll & damage fields
   hitMod: number;
   attackTotal: number;
-  outcome: DualityOutcome;
-  isHit: boolean;
+  anyHit: boolean;
   damageFormula?: string;
   damageTerms?: DiceTermResult[];
   critBonusDamage?: number;
   damageTotal?: number;
-  severity?: DamageSeverity;
-  hpLost?: number;
   hopeAdded?: boolean;
   fearAdded?: boolean;
   isSecret: boolean;
@@ -152,7 +179,8 @@ export type RollPayload =
   | AttackRollPayload;
 
 export interface PendingAttack {
-  attackerTokenId: string;
+  attackSource: AttackSource;
+  attackerTokenId?: string;
   attackerName: string;
   weaponName: string;
   hitMod: number;
@@ -166,7 +194,7 @@ export interface PendingAttack {
 
 export interface GameActionPayload {
   actionId: string;
-  npcDamage?: { tokenId: string; hpLost: number };
+  targetDamages?: Array<{ tokenId: string; hpLost: number }>;
   pcHope?: { tokenId: string; delta: number };
   dmFear?: { delta: number };
 }
@@ -187,6 +215,19 @@ export function normalizeWeapon(w: WeaponEntry): WeaponEntry {
     name: w.name,
     formula: w.formula,
     hitMod: parsedMod,
+  };
+}
+
+export function normalizeGmAttack(a: GmAttackEntry): GmAttackEntry {
+  const parsedMod =
+    typeof a.hitMod === "number" && Number.isFinite(a.hitMod)
+      ? Math.max(-99, Math.min(99, Math.round(a.hitMod)))
+      : 0;
+  return {
+    id: String(a.id || ""),
+    name: String(a.name || "Adversary").trim() || "Adversary",
+    hitMod: parsedMod,
+    formula: String(a.formula || "1d6").trim() || "1d6",
   };
 }
 

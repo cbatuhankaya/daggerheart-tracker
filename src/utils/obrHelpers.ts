@@ -5,9 +5,13 @@ import {
   FearState,
   GameActionPayload,
   GM_ACTION_CHANNEL,
+  GM_ATTACKS_METADATA_KEY,
+  GmAttackEntry,
   GROUPS_METADATA_KEY,
   MAX_FEAR,
+  normalizeGmAttack,
   normalizeStats,
+  ORDER_METADATA_KEY,
   ROLL_LOG_STORAGE_KEY,
   RollPayload,
   STATS_METADATA_KEY,
@@ -79,6 +83,43 @@ export async function saveGroupsToScene(groups: string[]): Promise<void> {
   });
 }
 
+export function readOrderFromMetadata(
+  metadata: Record<string, unknown>
+): string[] {
+  const raw = metadata?.[ORDER_METADATA_KEY];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((x): x is string => typeof x === "string" && x.length > 0);
+}
+
+export async function saveOrderToScene(order: string[]): Promise<void> {
+  const unique = Array.from(new Set(order.filter(Boolean)));
+  await OBR.scene.setMetadata({
+    [ORDER_METADATA_KEY]: unique,
+  });
+}
+
+export function readGmAttacksFromMetadata(
+  metadata: Record<string, unknown>
+): GmAttackEntry[] {
+  const raw = metadata?.[GM_ATTACKS_METADATA_KEY];
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x): x is GmAttackEntry => Boolean(x && typeof x === "object"))
+    .map(normalizeGmAttack)
+    .filter((a) => a.id.length > 0);
+}
+
+export async function saveGmAttacksToScene(
+  attacks: GmAttackEntry[]
+): Promise<void> {
+  const normalized = attacks
+    .map(normalizeGmAttack)
+    .filter((a) => a.id.length > 0);
+  await OBR.scene.setMetadata({
+    [GM_ATTACKS_METADATA_KEY]: normalized,
+  });
+}
+
 export function readFearFromMetadata(
   metadata: Record<string, unknown>
 ): FearState {
@@ -118,15 +159,33 @@ export async function saveFearToScene(next: FearState): Promise<void> {
 export async function applyGameActionAsGM(
   action: GameActionPayload
 ): Promise<void> {
-  if (action.npcDamage && action.npcDamage.hpLost > 0) {
-    const { tokenId, hpLost } = action.npcDamage;
-    await updateCharacterStats(tokenId, (prev) => ({
-      ...prev,
-      hp: {
-        ...prev.hp,
-        current: Math.max(0, prev.hp.current - hpLost),
-      },
-    }));
+  if (action.targetDamages && action.targetDamages.length > 0) {
+    const lossById = new Map<string, number>();
+    for (const d of action.targetDamages) {
+      if (d.hpLost > 0) {
+        lossById.set(d.tokenId, (lossById.get(d.tokenId) ?? 0) + d.hpLost);
+      }
+    }
+    const ids = Array.from(lossById.keys());
+    if (ids.length > 0) {
+      await OBR.scene.items.updateItems(ids, (items) => {
+        for (const item of items) {
+          const existing = item.metadata?.[STATS_METADATA_KEY] as
+            | DaggerheartStats
+            | undefined;
+          const loss = lossById.get(item.id) ?? 0;
+          if (!existing || loss <= 0) continue;
+          item.metadata[STATS_METADATA_KEY] = normalizeStats({
+            ...existing,
+            hp: {
+              ...existing.hp,
+              current: Math.max(0, existing.hp.current - loss),
+            },
+          });
+        }
+      });
+      await Promise.all(ids.map((id) => syncSingleTokenOverlay(id)));
+    }
   }
 
   if (action.pcHope && action.pcHope.delta !== 0) {
@@ -167,12 +226,24 @@ export async function dispatchGameAction(
   }
 }
 
+function isValidStoredRoll(val: unknown): val is RollPayload {
+  if (!val || typeof val !== "object") return false;
+  const obj = val as Record<string, unknown>;
+  if (typeof obj.id !== "string" || typeof obj.kind !== "string") return false;
+  if (obj.kind === "attack") {
+    return Array.isArray(obj.targets) && obj.targets.length > 0;
+  }
+  return obj.kind === "weapon" || obj.kind === "duality";
+}
+
 export function loadStoredRollLog(): RollPayload[] {
   try {
     const raw = sessionStorage.getItem(ROLL_LOG_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as RollPayload[]).slice(0, 20) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(isValidStoredRoll).slice(0, 20)
+      : [];
   } catch {
     return [];
   }

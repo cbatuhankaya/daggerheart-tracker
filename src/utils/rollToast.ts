@@ -1,5 +1,9 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { ROLL_POPOVER_ID, RollPayload } from "../types";
+import {
+  LAST_TOAST_STORAGE_KEY,
+  ROLL_POPOVER_ID,
+  RollPayload,
+} from "../types";
 import { formatRollNotification } from "./dice";
 
 export async function showRollToastPopover(payload: RollPayload): Promise<void> {
@@ -9,18 +13,36 @@ export async function showRollToastPopover(payload: RollPayload): Promise<void> 
       OBR.viewport.getHeight(),
     ]);
 
-    const encoded = encodeURIComponent(JSON.stringify(payload));
-    const width = payload.kind === "attack" ? 348 : 330;
+    const json = JSON.stringify(payload);
+    try {
+      localStorage.setItem(LAST_TOAST_STORAGE_KEY, json);
+    } catch {
+      // Ignore storage errors
+    }
+
+    const encoded = encodeURIComponent(json);
+    const query =
+      encoded.length <= 1600
+        ? `r=${encoded}`
+        : `id=${encodeURIComponent(payload.id)}`;
+
+    const width = payload.kind === "attack" ? 356 : 330;
     let height = 122;
     if (payload.kind === "duality") {
       height = 136;
     } else if (payload.kind === "attack") {
-      height = payload.isHit ? 182 : 142;
+      if (payload.targets.length <= 1) {
+        height = payload.anyHit ? 182 : 142;
+      } else {
+        const visibleRows = Math.min(payload.targets.length, 6);
+        const base = payload.anyHit ? 188 : 146;
+        height = base + visibleRows * 25;
+      }
     }
 
     await OBR.popover.open({
       id: ROLL_POPOVER_ID,
-      url: `/roll-toast.html?r=${encoded}`,
+      url: `/roll-toast.html?${query}`,
       width,
       height,
       anchorReference: "POSITION",
