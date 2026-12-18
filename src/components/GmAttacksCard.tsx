@@ -73,7 +73,7 @@ export const GmAttacksCard: React.FC<GmAttacksCardProps> = ({
     }
     const entry: GmAttackEntry = {
       id: `gma-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: cleanName || "Düşman",
+      name: cleanName || "Adversary",
       hitMod: parseModifierInput(draftMod),
       formula: cleanFormula || "1d6",
     };
@@ -134,7 +134,7 @@ export const GmAttacksCard: React.FC<GmAttacksCardProps> = ({
         type="text"
         inputMode="numeric"
         className="w-input w-mod-input"
-        title="Saldırı Bonusu (+Mod)"
+        title="Attack Modifier (+Mod)"
         placeholder="+0"
         value={draftMod}
         onFocus={(e) => e.currentTarget.select()}
@@ -251,9 +251,9 @@ export const GmAttacksCard: React.FC<GmAttacksCardProps> = ({
                 <button
                   type="button"
                   className="weapon-attack-btn"
-                  title={`Haritada PC hedefle (1d20 ${formatMod(
+                  title={`Attack PC on map (1d20 ${formatMod(
                     entry.hitMod
-                  )} -> ${entry.formula}) · Shift+Tık: Tam → 1/2 → Kaldır`}
+                  )} -> ${entry.formula}) · Shift+Click: Full → 1/2 → Remove`}
                   onClick={() => onStartGmAttack(entry)}
                 >
                   <SwordIcon size={12} />

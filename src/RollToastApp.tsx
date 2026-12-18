@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import OBR from "@owlbear-rodeo/sdk";
 import {
   AttackRollPayload,
-  DamageSeverity,
   LAST_TOAST_STORAGE_KEY,
   ROLL_POPOVER_ID,
   ROLL_TOAST_ACK_CHANNEL,
@@ -72,19 +71,6 @@ function loadInitialPayloads(): RollPayload[] {
   return results.slice(-MAX_ACTIVE_TOASTS);
 }
 
-function formatSeverityLabel(severity: DamageSeverity | undefined): string {
-  switch (severity) {
-    case "minor":
-      return "MİNÖR";
-    case "major":
-      return "MAJÖR";
-    case "severe":
-      return "AĞIR";
-    default:
-      return "YOK";
-  }
-}
-
 function renderDamageBreakdown(roll: AttackRollPayload) {
   return (
     <div className="toast-dmg-detail">
@@ -107,7 +93,7 @@ function renderDamageBreakdown(roll: AttackRollPayload) {
       {(roll.critBonusDamage ?? 0) > 0 && (
         <span className="toast-crit-bonus">
           {" "}
-          + Kritik {roll.critBonusDamage}
+          + Crit {roll.critBonusDamage}
         </span>
       )}
     </div>
@@ -202,19 +188,15 @@ export const RollToastApp: React.FC = () => {
     exitTimersRef.current.set(id, timer);
   }, []);
 
-  const dismissToast = useCallback(
-    (id: string) => {
-      setToasts((prev) =>
-        prev.map((item) =>
-          item.id === id && item.phase !== "exiting"
-            ? { ...item, phase: "exiting", remainingMs: 0 }
-            : item
-        )
-      );
-      scheduleRemoval(id);
-    },
-    [scheduleRemoval]
-  );
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) =>
+      prev.map((item) =>
+        item.id === id && item.phase !== "exiting"
+          ? { ...item, phase: "exiting", remainingMs: 0, hovered: false }
+          : item
+      )
+    );
+  }, []);
 
   const pushPayload = useCallback((payload: RollPayload) => {
     if (!payload || typeof payload.id !== "string") return;
@@ -241,18 +223,14 @@ export const RollToastApp: React.FC = () => {
         },
       ];
 
-      // Enforce max 4 active (non-exiting) toasts by evicting the oldest active entry
-      let visibleCount = next.filter((t) => t.phase === "visible").length;
-      while (visibleCount > MAX_ACTIVE_TOASTS) {
-        const oldestIdx = next.findIndex((t) => t.phase === "visible");
-        if (oldestIdx < 0) break;
-        const [removed] = next.splice(oldestIdx, 1);
+      // Strictly cap total DOM cards (visible + exiting) at MAX_ACTIVE_TOASTS (4)
+      while (next.length > MAX_ACTIVE_TOASTS) {
+        const [removed] = next.splice(0, 1);
         const timer = exitTimersRef.current.get(removed.id);
         if (timer !== undefined) {
           window.clearTimeout(timer);
           exitTimersRef.current.delete(removed.id);
         }
-        visibleCount -= 1;
       }
       return next;
     });
@@ -261,14 +239,19 @@ export const RollToastApp: React.FC = () => {
   const syncPopoverHeight = useCallback(() => {
     if (!obrReady || !stackRef.current) return;
     const el = stackRef.current;
-    const measured = Math.max(
-      el.scrollHeight,
-      Math.ceil(el.getBoundingClientRect().height)
+    const children = Array.from(el.children) as HTMLElement[];
+    if (children.length === 0) return;
+
+    const gap = 8;
+    const sumHeights = children.reduce(
+      (sum, child) => sum + Math.ceil(child.getBoundingClientRect().height),
+      0
     );
+    const measured = sumHeights + Math.max(0, children.length - 1) * gap;
     if (measured <= 0) return;
 
     const maxAllowed = Math.max(160, viewportHeightRef.current - 36);
-    const nextHeight = Math.max(80, Math.min(maxAllowed, measured + 8));
+    const nextHeight = Math.max(80, Math.min(maxAllowed, measured + 10));
     if (nextHeight !== lastHeightRef.current) {
       lastHeightRef.current = nextHeight;
       OBR.popover.setHeight(ROLL_POPOVER_ID, nextHeight).catch(() => {});
@@ -312,7 +295,7 @@ export const RollToastApp: React.FC = () => {
       setObrReady(true);
     });
 
-    // Cross-iframe localStorage fallback in case broadcast fires before mount completes
+    // Cross-iframe localStorage fallback
     const handleStorage = (e: StorageEvent) => {
       if (e.key !== TOAST_QUEUE_STORAGE_KEY || !e.newValue) return;
       const queued = readToastQueue();
@@ -323,9 +306,22 @@ export const RollToastApp: React.FC = () => {
       }
     };
 
+    // Clear hover state if cursor leaves the iframe or window blurs so timers never stall
+    const clearAllHover = () => {
+      setToasts((prev) =>
+        prev.some((t) => t.hovered)
+          ? prev.map((t) => (t.hovered ? { ...t, hovered: false } : t))
+          : prev
+      );
+    };
+
     window.addEventListener("storage", handleStorage);
+    document.addEventListener("mouseleave", clearAllHover);
+    window.addEventListener("blur", clearAllHover);
     return () => {
       window.removeEventListener("storage", handleStorage);
+      document.removeEventListener("mouseleave", clearAllHover);
+      window.removeEventListener("blur", clearAllHover);
       unsubToast?.();
       for (const timer of exitTimersRef.current.values()) {
         window.clearTimeout(timer);
@@ -334,6 +330,15 @@ export const RollToastApp: React.FC = () => {
       writeToastPopoverState("closed");
     };
   }, [pushPayload]);
+
+  // Schedule DOM removal for every toast that enters exiting phase (safe under React 18 batching)
+  useEffect(() => {
+    for (const item of toasts) {
+      if (item.phase === "exiting") {
+        scheduleRemoval(item.id);
+      }
+    }
+  }, [toasts, scheduleRemoval]);
 
   // Per-toast 7s countdown with hover pause
   const hasTickingToast = toasts.some(
@@ -349,7 +354,6 @@ export const RollToastApp: React.FC = () => {
       const elapsed = Math.max(0, now - lastTick);
       lastTick = now;
 
-      const expiredIds: string[] = [];
       setToasts((prev) => {
         let changed = false;
         const next = prev.map((item) => {
@@ -357,21 +361,16 @@ export const RollToastApp: React.FC = () => {
           changed = true;
           const remaining = item.remainingMs - elapsed;
           if (remaining <= 0) {
-            expiredIds.push(item.id);
             return { ...item, remainingMs: 0, phase: "exiting" as const };
           }
           return { ...item, remainingMs: remaining };
         });
         return changed ? next : prev;
       });
-
-      for (const id of expiredIds) {
-        scheduleRemoval(id);
-      }
     }, TICK_INTERVAL_MS);
 
     return () => window.clearInterval(interval);
-  }, [hasTickingToast, scheduleRemoval]);
+  }, [hasTickingToast]);
 
   // Close popover when stack becomes empty, otherwise resize tightly to content
   useLayoutEffect(() => {
@@ -402,8 +401,13 @@ export const RollToastApp: React.FC = () => {
 
   return (
     <div ref={stackRef} className="toast-stack">
-      {toasts.map((entry) => {
+      {toasts.map((entry, idx) => {
         const roll = entry.payload;
+        const fromBottom = toasts.length - 1 - idx;
+        const progressPct = Math.max(
+          0,
+          Math.min(100, (entry.remainingMs / TOAST_LIFETIME_MS) * 100)
+        );
         const isMultiAttack =
           roll.kind === "attack" &&
           Array.isArray(roll.targets) &&
@@ -440,9 +444,10 @@ export const RollToastApp: React.FC = () => {
         return (
           <div
             key={entry.id}
+            data-age={Math.min(3, fromBottom)}
             className={`roll-toast-card ${toneClass} ${
-              entry.phase === "exiting" ? "is-exiting" : ""
-            }`}
+              entry.hovered ? "is-hovered" : ""
+            } ${entry.phase === "exiting" ? "is-exiting" : ""}`}
             onMouseEnter={() =>
               setToasts((prev) =>
                 prev.map((item) =>
@@ -466,9 +471,9 @@ export const RollToastApp: React.FC = () => {
                     ? roll.characterName
                     : roll.kind === "attack"
                     ? isMultiAttack
-                      ? `${roll.attackerName} → ${roll.targets.length} Hedef`
+                      ? `${roll.attackerName} → ${roll.targets.length} Targets`
                       : `${roll.attackerName} → ${
-                          singleTarget?.targetName ?? "Hedef"
+                          singleTarget?.targetName ?? "Target"
                         }`
                     : roll.characterName || roll.rollerName}
                 </span>
@@ -483,7 +488,7 @@ export const RollToastApp: React.FC = () => {
               <button
                 type="button"
                 className="toast-close-btn"
-                title="Kapat"
+                title="Close"
                 onClick={() => dismissToast(entry.id)}
               >
                 ×
@@ -505,14 +510,14 @@ export const RollToastApp: React.FC = () => {
                           }`}
                         >
                           {roll.isCritical
-                            ? `KRİTİK · ${
+                            ? `CRIT · ${
                                 roll.targets.filter((t) => t.isHit).length
-                              }/${roll.targets.length} İSABET`
+                              }/${roll.targets.length} HIT`
                             : roll.anyHit
                             ? `${roll.targets.filter((t) => t.isHit).length}/${
                                 roll.targets.length
-                              } İSABET`
-                            : "TÜMÜ MISS"}
+                              } HIT`
+                            : "ALL MISS"}
                         </span>
                       ) : (
                         <>
@@ -522,15 +527,15 @@ export const RollToastApp: React.FC = () => {
                             }`}
                           >
                             {roll.isCritical
-                              ? "KRİTİK İSABET"
+                              ? "CRIT HIT"
                               : roll.anyHit
-                              ? "İSABET"
+                              ? "HIT"
                               : "MISS"}
                           </span>
                           {singleTarget?.damageMode === "half" && (
                             <span
                               className="toast-half-badge"
-                              title="Yarı hasar (yukarı yuvarlandı)"
+                              title="Half damage (rounded up)"
                             >
                               {singleTarget.isHit &&
                               singleHalfDamage !== undefined
@@ -540,7 +545,7 @@ export const RollToastApp: React.FC = () => {
                           )}
                           {singleTarget && (
                             <span className="toast-vs-dif">
-                              {defLabel} {singleTarget.defense}
+                              vs {defLabel} {singleTarget.defense}
                             </span>
                           )}
                         </>
@@ -566,13 +571,13 @@ export const RollToastApp: React.FC = () => {
                   <div className="toast-damage-strip">
                     <div className="toast-dmg-left">
                       <span className="toast-dmg-total">
-                        {roll.damageTotal} HASAR
+                        {roll.damageTotal} DMG
                       </span>
                       {!isMultiAttack && singleTarget?.isHit && (
                         <span
                           className={`toast-sev-badge sev-${singleTarget.severity}`}
                         >
-                          {formatSeverityLabel(singleTarget.severity)} · −
+                          {singleTarget.severity?.toUpperCase()} · −
                           {singleTarget.hpLost} HP
                         </span>
                       )}
@@ -600,7 +605,7 @@ export const RollToastApp: React.FC = () => {
                           {t.damageMode === "half" && (
                             <span
                               className="toast-half-badge"
-                              title="Yarı hasar (yukarı yuvarlandı)"
+                              title="Half damage (rounded up)"
                             >
                               {t.isHit && halfDmg !== undefined
                                 ? `1/2 · ${halfDmg}`
@@ -614,7 +619,7 @@ export const RollToastApp: React.FC = () => {
                             <span
                               className={`toast-sev-badge sev-${t.severity}`}
                             >
-                              {formatSeverityLabel(t.severity)} · −{t.hpLost} HP
+                              {t.severity?.toUpperCase()} · −{t.hpLost} HP
                             </span>
                           ) : (
                             <span className="toast-hit-badge is-miss">
@@ -640,10 +645,10 @@ export const RollToastApp: React.FC = () => {
                           className={`toast-outcome-pill outcome-${roll.outcome}`}
                         >
                           {roll.outcome === "critical"
-                            ? "KRİTİK BAŞARI!"
+                            ? "CRITICAL SUCCESS!"
                             : roll.outcome === "hope"
-                            ? "UMUT İLE"
-                            : "KORKU İLE"}
+                            ? "WITH HOPE"
+                            : "WITH FEAR"}
                         </div>
                         {roll.hopeAdded && (
                           <span className="toast-auto-badge auto-hope">
@@ -710,6 +715,13 @@ export const RollToastApp: React.FC = () => {
                 </div>
               </div>
             )}
+
+            <div className="toast-timer-track" aria-hidden="true">
+              <div
+                className="toast-timer-fill"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
           </div>
         );
       })}

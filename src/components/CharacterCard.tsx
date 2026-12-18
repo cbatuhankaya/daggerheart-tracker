@@ -134,7 +134,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
       .filter((w) => w.name.length > 0 || w.formula.length > 0)
       .map((w) => ({
         ...w,
-        name: w.name || "Saldırı",
+        name: w.name || "Attack",
         formula: w.formula || "1d6",
       }));
 
@@ -697,9 +697,9 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                     <button
                       type="button"
                       className="weapon-attack-btn"
-                      title={`Haritada NPC hedefle (2d12 ${formatHitMod(
+                      title={`Target NPC(s) on map (2d12 ${formatHitMod(
                         w.hitMod
-                      )} -> ${w.formula}) · Shift+Tık: Tam → 1/2 → Kaldır`}
+                      )} -> ${w.formula}) · Shift+Click: Full → 1/2 → Remove`}
                       onClick={() => onStartAttack(character, w)}
                     >
                       <SwordIcon size={12} />
@@ -761,7 +761,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                       type="text"
                       inputMode="numeric"
                       className="w-input w-mod-input"
-                      title="Saldırı Bonusu (+Hit Mod)"
+                      title="Attack Roll Bonus (+Hit Mod)"
                       placeholder="+0"
                       value={w.hitModDraft}
                       onFocus={(e) => e.currentTarget.select()}

@@ -286,7 +286,7 @@ export function createAttackRoll(params: {
       rollerName: params.rollerName,
       rollerColor: params.rollerColor,
       attackerName: params.attackerName,
-      weaponName: params.weaponName || "Saldırı",
+      weaponName: params.weaponName || "Attack",
       targets,
       hopeDie,
       fearDie,
@@ -348,7 +348,7 @@ export function createAttackRoll(params: {
     rollerName: params.rollerName,
     rollerColor: params.rollerColor,
     attackerName: params.attackerName,
-    weaponName: params.weaponName || "Saldırı",
+    weaponName: params.weaponName || "Attack",
     targets,
     hopeDie,
     fearDie,
@@ -432,7 +432,7 @@ export function createGmAttackRoll(params: {
       rollerName: params.rollerName,
       rollerColor: params.rollerColor,
       attackerName: params.attackerName,
-      weaponName: "GM Saldırısı",
+      weaponName: "GM Attack",
       targets,
       d20Rolls,
       d20Chosen,
@@ -490,7 +490,7 @@ export function createGmAttackRoll(params: {
     rollerName: params.rollerName,
     rollerColor: params.rollerColor,
     attackerName: params.attackerName,
-    weaponName: "GM Saldırısı",
+    weaponName: "GM Attack",
     targets,
     d20Rolls,
     d20Chosen,
@@ -525,10 +525,10 @@ export function formatRollNotification(
   if (roll.kind === "duality") {
     const outcomeLabel =
       roll.outcome === "critical"
-        ? "KRİTİK!"
+        ? "CRITICAL!"
         : roll.outcome === "hope"
-        ? "Umut ile"
-        : "Korku ile";
+        ? "with Hope"
+        : "with Fear";
     const who = roll.characterName || roll.rollerName;
     return `${prefix}${who} · Duality: ${roll.total} (${outcomeLabel}) [H:${roll.hopeDie} / F:${roll.fearDie}]`;
   }
@@ -540,14 +540,14 @@ export function formatRollNotification(
     const halfTag = t.damageMode === "half" ? " 1/2" : "";
     const dmgVal = t.effectiveDamage ?? roll.damageTotal ?? 0;
     const resultLabel = t.isHit
-      ? `${roll.isCritical ? "KRİTİK " : ""}İSABET${halfTag} -> ${dmgVal} hasar (-${t.hpLost} HP)`
-      : `MISS${halfTag} (${defLabel} ${t.defense})`;
+      ? `${roll.isCritical ? "CRIT " : ""}HIT${halfTag} -> ${dmgVal} dmg (-${t.hpLost} HP)`
+      : `MISS${halfTag} vs ${defLabel} ${t.defense}`;
     return `${prefix}${roll.attackerName} -> ${t.targetName} (${roll.weaponName}): ${roll.attackTotal} (${resultLabel})`;
   }
 
   const hitCount = roll.targets.filter((t) => t.isHit).length;
   const summary = roll.anyHit
-    ? `${roll.isCritical ? "KRİTİK " : ""}${hitCount}/${roll.targets.length} İSABET -> ${roll.damageTotal} hasar`
-    : `TÜMÜ MISS (${roll.targets.length} hedef)`;
+    ? `${roll.isCritical ? "CRIT " : ""}${hitCount}/${roll.targets.length} HIT -> ${roll.damageTotal} dmg`
+    : `ALL MISS (${roll.targets.length} targets)`;
   return `${prefix}${roll.attackerName} (${roll.weaponName}): ${roll.attackTotal} (${summary})`;
 }

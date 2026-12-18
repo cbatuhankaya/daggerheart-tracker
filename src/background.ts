@@ -47,6 +47,7 @@ let isSyncing = false;
 let activePendingAttack: PendingAttack | null = null;
 let selectedTargets: SelectedTarget[] = [];
 let targetingSessionId = 0;
+let lastToolClickAt = 0;
 let isExecutingAttack = false;
 let toggleChain: Promise<void> = Promise.resolve();
 const activeRingIds = new Set<string>();
@@ -387,7 +388,7 @@ function validateTargetForPending(
   if (!token) {
     return {
       ok: false,
-      message: `Hedeflemek için takip edilen bir ${expectedLabel} tokenına tıkla (Shift+Tık: Tam → 1/2 → Kaldır, iptal için Esc).`,
+      message: `Click a tracked ${expectedLabel} token to target.`,
     };
   }
 
@@ -395,7 +396,7 @@ function validateTargetForPending(
   if (!isDaggerheartStats(rawStats)) {
     return {
       ok: false,
-      message: "Bu token takip listesinde değil.",
+      message: "That token is not tracked.",
     };
   }
 
@@ -405,8 +406,8 @@ function validateTargetForPending(
       ok: false,
       message:
         pending.attackSource === "gm"
-          ? "GM saldırıları yalnızca PC tokenlarını hedefleyebilir (iptal için Esc)."
-          : "PC saldırıları yalnızca NPC tokenlarını hedefleyebilir (iptal için Esc).",
+          ? "GM attacks can only target PC tokens."
+          : "PC attacks can only target NPC tokens.",
     };
   }
 
@@ -460,7 +461,7 @@ async function executeAttackOnTargets(
 
     if (targetInputs.length === 0) {
       await OBR.notification.show(
-        "Saldırı için geçerli hedef kalmadı.",
+        "No valid targets remained for the attack.",
         "WARNING"
       );
       return;
@@ -492,7 +493,7 @@ async function executeAttackOnTargets(
 
     if (!attackPayload) {
       await OBR.notification.show(
-        `Geçersiz hasar formülü: "${pending.damageFormula}" (ör. 1d8+2)`,
+        `Invalid damage formula: "${pending.damageFormula}" (e.g. 1d8+2)`,
         "WARNING"
       );
       return;
@@ -558,10 +559,6 @@ async function handleAttackTargetClick(
 
   const pending = readPendingAttack();
   if (!pending) {
-    await OBR.notification.show(
-      "Hedefleme başlatmak için önce Daggerheart Tracker'da bir kılıç simgesine tıkla.",
-      "INFO"
-    );
     await exitTargetingTool();
     return;
   }
@@ -611,11 +608,6 @@ async function handleAttackTargetClick(
         selectedTargets.push({ tokenId: check.token.id, damageMode: "full" });
       }
       await executeAttackOnTargets(pending, [...selectedTargets]);
-    } else {
-      await OBR.notification.show(
-        "Seçili hedefleri onaylamak için Enter'a bas, Shift+Tık ile Tam/1/2/Kaldır döngüsünü kullan veya Esc ile iptal et.",
-        "INFO"
-      );
     }
     return;
   }
@@ -672,10 +664,7 @@ async function setupTargetingTool() {
     },
     onKeyDown(_context, event) {
       if (event.key === "Escape") {
-        void (async () => {
-          await OBR.notification.show("Saldırı hedeflemesi iptal edildi.", "INFO");
-          await exitTargetingTool();
-        })();
+        void exitTargetingTool();
       } else if (event.key === "Enter") {
         void confirmMultiTargetsIfReady();
       }
@@ -686,7 +675,18 @@ async function setupTargetingTool() {
       }
     },
     onToolClick(_context, event) {
+      lastToolClickAt = Date.now();
       void handleAttackTargetClick(event.target, Boolean(event.shiftKey));
+      return false;
+    },
+    onToolDoubleClick(_context, event) {
+      // Prevent OBR's default double-click token selection (OBR_PLAYER_SELECT)
+      // and handle fast 2nd Shift+Click if OBR skipped onToolClick.
+      if (Date.now() - lastToolClickAt > 60) {
+        lastToolClickAt = Date.now();
+        void handleAttackTargetClick(event.target, Boolean(event.shiftKey));
+      }
+      return false;
     },
   });
 }
