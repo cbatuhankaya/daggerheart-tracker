@@ -5,6 +5,7 @@ import {
   DamageSeverity,
   LAST_TOAST_STORAGE_KEY,
   ROLL_POPOVER_ID,
+  ROLL_TOAST_ACK_CHANNEL,
   ROLL_TOAST_CHANNEL,
   RollPayload,
   TOAST_QUEUE_STORAGE_KEY,
@@ -29,34 +30,46 @@ interface ToastEntry {
 }
 
 function loadInitialPayloads(): RollPayload[] {
-  const queued = readToastQueue().map((q) => q.payload);
-  if (queued.length > 0) {
-    return queued.slice(-MAX_ACTIVE_TOASTS);
+  const results: RollPayload[] = [];
+  const seen = new Set<string>();
+
+  const addIfNew = (p: RollPayload | null | undefined) => {
+    if (!p || typeof p.id !== "string" || seen.has(p.id)) return;
+    seen.add(p.id);
+    results.push(p);
+  };
+
+  for (const q of readToastQueue()) {
+    addIfNew(q.payload);
   }
 
   try {
     const params = new URLSearchParams(window.location.search);
     const raw = params.get("r");
     if (raw) {
-      const parsed = JSON.parse(raw) as RollPayload;
-      if (parsed && parsed.id) return [parsed];
+      addIfNew(JSON.parse(raw) as RollPayload);
     }
-    const stored = localStorage.getItem(LAST_TOAST_STORAGE_KEY);
-    if (stored) {
-      const parsed = JSON.parse(stored) as RollPayload;
-      if (
-        parsed &&
-        parsed.id &&
-        typeof parsed.timestamp === "number" &&
-        Date.now() - parsed.timestamp <= 8000
-      ) {
-        return [parsed];
+    if (results.length === 0) {
+      const stored = localStorage.getItem(LAST_TOAST_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored) as RollPayload;
+        const idParam = params.get("id");
+        if (
+          parsed &&
+          parsed.id &&
+          (parsed.id === idParam ||
+            (typeof parsed.timestamp === "number" &&
+              Date.now() - parsed.timestamp <= 8000))
+        ) {
+          addIfNew(parsed);
+        }
       }
     }
   } catch {
     // Ignore storage/parse errors
   }
-  return [];
+
+  return results.slice(-MAX_ACTIVE_TOASTS);
 }
 
 function formatSeverityLabel(severity: DamageSeverity | undefined): string {
@@ -247,11 +260,15 @@ export const RollToastApp: React.FC = () => {
 
   const syncPopoverHeight = useCallback(() => {
     if (!obrReady || !stackRef.current) return;
-    const rect = stackRef.current.getBoundingClientRect();
-    if (rect.height <= 0) return;
+    const el = stackRef.current;
+    const measured = Math.max(
+      el.scrollHeight,
+      Math.ceil(el.getBoundingClientRect().height)
+    );
+    if (measured <= 0) return;
 
     const maxAllowed = Math.max(160, viewportHeightRef.current - 36);
-    const nextHeight = Math.max(80, Math.min(maxAllowed, Math.ceil(rect.height) + 8));
+    const nextHeight = Math.max(80, Math.min(maxAllowed, measured + 8));
     if (nextHeight !== lastHeightRef.current) {
       lastHeightRef.current = nextHeight;
       OBR.popover.setHeight(ROLL_POPOVER_ID, nextHeight).catch(() => {});
@@ -282,6 +299,13 @@ export const RollToastApp: React.FC = () => {
         const payload = event.data as RollPayload;
         if (payload && payload.id) {
           pushPayload(payload);
+          OBR.broadcast
+            .sendMessage(
+              ROLL_TOAST_ACK_CHANNEL,
+              { id: payload.id },
+              { destination: "LOCAL" }
+            )
+            .catch(() => {});
         }
       });
 

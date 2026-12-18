@@ -2,6 +2,7 @@ import OBR from "@owlbear-rodeo/sdk";
 import {
   LAST_TOAST_STORAGE_KEY,
   ROLL_POPOVER_ID,
+  ROLL_TOAST_ACK_CHANNEL,
   ROLL_TOAST_CHANNEL,
   ROLL_TOAST_STATE_KEY,
   RollPayload,
@@ -12,7 +13,8 @@ import { formatRollNotification } from "./dice";
 export const TOAST_POPOVER_WIDTH = 356;
 export const MAX_ACTIVE_TOASTS = 4;
 const TOAST_QUEUE_TTL_MS = 8000;
-const OPENING_GRACE_MS = 1200;
+const OPENING_GRACE_MS = 900;
+const ACK_TIMEOUT_MS = 220;
 
 export interface QueuedToastEntry {
   payload: RollPayload;
@@ -116,22 +118,69 @@ export function writeToastPopoverState(
   }
 }
 
+/**
+ * Attempts to push a roll to an already-mounted RollToastApp iframe via LOCAL broadcast
+ * and waits briefly for an ACK. Returns false if no live popover responded, so caller
+ * safely falls back to opening a fresh popover.
+ */
+async function tryDeliverToOpenToast(payload: RollPayload): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    let unsub: (() => void) | null = null;
+
+    const finish = (acked: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      try {
+        unsub?.();
+      } catch {
+        // Ignore unsubscribe errors
+      }
+      resolve(acked);
+    };
+
+    const timer = window.setTimeout(() => finish(false), ACK_TIMEOUT_MS);
+
+    try {
+      unsub = OBR.broadcast.onMessage(ROLL_TOAST_ACK_CHANNEL, (event) => {
+        const data = event.data as { id?: string } | undefined;
+        if (data && data.id === payload.id) {
+          finish(true);
+        }
+      });
+
+      void OBR.broadcast
+        .sendMessage(ROLL_TOAST_CHANNEL, payload, { destination: "LOCAL" })
+        .catch(() => finish(false));
+    } catch {
+      finish(false);
+    }
+  });
+}
+
 export async function showRollToastPopover(payload: RollPayload): Promise<void> {
   try {
     const queue = enqueueToastInStorage(payload);
-
-    const existingHeight = await OBR.popover.getHeight(ROLL_POPOVER_ID);
-    const obrOpen = typeof existingHeight === "number" && existingHeight > 0;
     const state = readToastPopoverState();
-    const recentlyOpening =
-      state?.status === "opening" &&
-      Date.now() - state.updatedAt < OPENING_GRACE_MS;
 
-    if ((obrOpen && state?.status !== "closed") || recentlyOpening) {
-      await OBR.broadcast.sendMessage(ROLL_TOAST_CHANNEL, payload, {
-        destination: "LOCAL",
-      });
+    // If a popover is currently opening (rapid back-to-back rolls), let it drain storage + broadcast
+    if (
+      state?.status === "opening" &&
+      Date.now() - state.updatedAt < OPENING_GRACE_MS
+    ) {
+      await OBR.broadcast
+        .sendMessage(ROLL_TOAST_CHANNEL, payload, { destination: "LOCAL" })
+        .catch(() => {});
       return;
+    }
+
+    // If a popover reports itself open, confirm it is actually alive via fast ACK before skipping open()
+    if (state?.status === "open") {
+      const delivered = await tryDeliverToOpenToast(payload);
+      if (delivered) {
+        return;
+      }
     }
 
     const [vw, vh] = await Promise.all([
@@ -139,12 +188,20 @@ export async function showRollToastPopover(payload: RollPayload): Promise<void> 
       OBR.viewport.getHeight(),
     ]);
 
+    const json = JSON.stringify(payload);
+    const encoded = encodeURIComponent(json);
+    const query =
+      encoded.length <= 1600
+        ? `r=${encoded}`
+        : `id=${encodeURIComponent(payload.id)}`;
+
+    const stackForHeight = queue.length > 0 ? queue.map((e) => e.payload) : [payload];
     const estimatedStackHeight =
-      queue.reduce(
-        (sum, entry) => sum + estimateToastCardHeight(entry.payload),
+      stackForHeight.reduce(
+        (sum, item) => sum + estimateToastCardHeight(item),
         0
       ) +
-      Math.max(0, queue.length - 1) * 8 +
+      Math.max(0, stackForHeight.length - 1) * 8 +
       10;
     const initialHeight = Math.max(
       110,
@@ -155,7 +212,7 @@ export async function showRollToastPopover(payload: RollPayload): Promise<void> 
 
     await OBR.popover.open({
       id: ROLL_POPOVER_ID,
-      url: `/roll-toast.html`,
+      url: `/roll-toast.html?${query}`,
       width: TOAST_POPOVER_WIDTH,
       height: initialHeight,
       anchorReference: "POSITION",

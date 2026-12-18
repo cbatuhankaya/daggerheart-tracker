@@ -9,6 +9,7 @@ export const GM_ATTACKS_METADATA_KEY = `${EXTENSION_ID}/gm-attacks`;
 export const ROLL_BROADCAST_CHANNEL = `${EXTENSION_ID}/rolls`;
 export const LOCAL_ROLL_LOG_CHANNEL = `${EXTENSION_ID}/local-roll-log`;
 export const ROLL_TOAST_CHANNEL = `${EXTENSION_ID}/roll-toast-push`;
+export const ROLL_TOAST_ACK_CHANNEL = `${EXTENSION_ID}/roll-toast-ack`;
 export const START_ATTACK_CHANNEL = `${EXTENSION_ID}/start-attack`;
 export const GM_ACTION_CHANNEL = `${EXTENSION_ID}/gm-action`;
 
