@@ -28,6 +28,10 @@ const COLORS = {
 
 const KAPPA = 0.5522847498;
 
+/**
+ * Generates a rounded-pill SVG path segment in local coordinates [x0..x1] x [0..h].
+ * Drawing filled and empty segments side-by-side avoids overlapping translucent areas.
+ */
 function buildRoundedSegmentPath(
   x0: number,
   x1: number,
@@ -93,10 +97,14 @@ function getTokenBounds(token: Image, sceneDpi: number) {
 
   const centerX =
     token.position.x +
-    (token.image.width / 2 - token.grid.offset.x) * dpiScale * (token.scale.x || 1);
+    (token.image.width / 2 - token.grid.offset.x) *
+      dpiScale *
+      (token.scale.x || 1);
   const centerY =
     token.position.y +
-    (token.image.height / 2 - token.grid.offset.y) * dpiScale * (token.scale.y || 1);
+    (token.image.height / 2 - token.grid.offset.y) *
+      dpiScale *
+      (token.scale.y || 1);
 
   return {
     width,
@@ -116,7 +124,7 @@ function buildTokenOverlayItems(
 ): Item[] {
   const stats = normalizeStats(rawStats);
   const b = getTokenBounds(token, sceneDpi);
-  // Overlay visibility follows ONLY Owlbear's native token visibility.
+  // Overlay visibility mirrors Owlbear's native token visibility only.
   const visible = token.visible;
   const baseZ = (token.zIndex ?? 0) + 10;
 
@@ -126,7 +134,7 @@ function buildTokenOverlayItems(
   const barLeft = b.centerX - barWidth / 2;
   const barTop = b.bottom - barHeight * 0.82;
 
-  // 1. Soft Translucent Pill HP Bar with large legible numbers filling the bar height
+  // 1. Soft translucent pill HP bar with large crisp numbers
   if (stats.hp.max > 0) {
     const ratio = Math.max(0, Math.min(1, stats.hp.current / stats.hp.max));
     const fillWidth = barWidth * ratio;
@@ -240,7 +248,7 @@ function buildTokenOverlayItems(
     );
   }
 
-  // Translucent borderless circular badges with larger numbers matching bottom reference
+  // Translucent borderless circular badges tucked above the right edge of the HP bar
   const badgeDiameter = Math.max(b.height * 0.2, 25);
   const badgeGap = badgeDiameter * 0.08;
   const badgeCenterY =
@@ -321,7 +329,7 @@ function buildTokenOverlayItems(
     nextRightCenterX -= badgeDiameter + badgeGap;
   }
 
-  // 3. Stress Badge (soft translucent light yellow)
+  // 3. Stress Badge (soft translucent light yellow with crisp dark text)
   if (showStress) {
     const cx = nextRightCenterX;
     const cy = badgeCenterY;
@@ -398,7 +406,11 @@ function itemsSignature(items: Item[]): string {
         const s = it as unknown as {
           width: number;
           height: number;
-          style?: { fillColor?: string; fillOpacity?: number; strokeWidth?: number };
+          style?: {
+            fillColor?: string;
+            fillOpacity?: number;
+            strokeWidth?: number;
+          };
         };
         return `${base}|${Math.round(s.width)}|${Math.round(s.height)}|${
           s.style?.fillColor ?? ""
@@ -410,7 +422,9 @@ function itemsSignature(items: Item[]): string {
           style?: { fillColor?: string; fillOpacity?: number };
         };
         const roundedCmds = p.commands
-          .map((c) => c.map((n) => (typeof n === "number" ? Math.round(n) : n)).join(","))
+          .map((c) =>
+            c.map((n) => (typeof n === "number" ? Math.round(n) : n)).join(",")
+          )
           .join("|");
         return `${base}|${p.style?.fillColor ?? ""}|${
           p.style?.fillOpacity ?? ""
@@ -503,7 +517,10 @@ export async function syncAllOverlays(sceneItems?: Item[]): Promise<void> {
     OBR.scene.grid.getDpi(),
   ]);
 
-  const trackedTokens = new Map<string, { token: Image; stats: DaggerheartStats }>();
+  const trackedTokens = new Map<
+    string,
+    { token: Image; stats: DaggerheartStats }
+  >();
   const overlaysByParent = new Map<string, Item[]>();
 
   for (const item of items) {

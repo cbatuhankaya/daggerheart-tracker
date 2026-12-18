@@ -5,6 +5,11 @@ import {
   WeaponEntry,
 } from "../types";
 import {
+  formatModifierDraft,
+  parseModifierInput,
+  sanitizeModifierDraft,
+} from "../utils/dice";
+import {
   ArmorIcon,
   CheckIcon,
   DiceIcon,
@@ -16,6 +21,7 @@ import {
   HopeIcon,
   PencilIcon,
   StressIcon,
+  SwordIcon,
   TrashIcon,
 } from "./Icons";
 import { NumInput } from "./NumInput";
@@ -23,7 +29,18 @@ import { NumInput } from "./NumInput";
 interface CharacterCardProps {
   character: TrackedCharacter;
   isGM: boolean;
-  availableGroups: string[];
+  isDragging?: boolean;
+  dropPosition?: "before" | "after" | null;
+  onDragStartCard?: (tokenId: string) => void;
+  onDragOverCard?: (
+    e: React.DragEvent<HTMLDivElement>,
+    tokenId: string
+  ) => void;
+  onDropOnCard?: (
+    e: React.DragEvent<HTMLDivElement>,
+    tokenId: string
+  ) => void;
+  onDragEndCard?: () => void;
   onUpdate: (
     tokenId: string,
     updater: (prev: DaggerheartStats) => DaggerheartStats
@@ -31,38 +48,65 @@ interface CharacterCardProps {
   onRemove: (tokenId: string) => void;
   onFocus: (tokenId: string) => void;
   onRollWeapon: (character: TrackedCharacter, weapon: WeaponEntry) => void;
-  onEnsureGroup: (groupName: string) => void;
+  onStartAttack: (character: TrackedCharacter, weapon: WeaponEntry) => void;
 }
 
 type PoolKey = "hp" | "stress" | "armor" | "hope";
 
+interface DraftWeaponEntry {
+  id: string;
+  name: string;
+  formula: string;
+  hitModDraft: string;
+}
+
+function toDraftWeapon(w: WeaponEntry): DraftWeaponEntry {
+  return {
+    id: w.id,
+    name: w.name,
+    formula: w.formula,
+    hitModDraft: formatModifierDraft(w.hitMod ?? 0),
+  };
+}
+
+function formatHitMod(mod: number | undefined): string {
+  const n = typeof mod === "number" && Number.isFinite(mod) ? mod : 0;
+  return n >= 0 ? `+${n}` : `${n}`;
+}
+
 export const CharacterCard: React.FC<CharacterCardProps> = ({
   character,
   isGM,
-  availableGroups,
+  isDragging = false,
+  dropPosition = null,
+  onDragStartCard,
+  onDragOverCard,
+  onDropOnCard,
+  onDragEndCard,
   onUpdate,
   onRemove,
   onFocus,
   onRollWeapon,
-  onEnsureGroup,
+  onStartAttack,
 }) => {
   const { tokenId, imageUrl, stats } = character;
   const [editing, setEditing] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
   const [draftName, setDraftName] = useState(stats.name);
-  const [draftGroup, setDraftGroup] = useState(stats.group || "");
-  const [draftWeapons, setDraftWeapons] = useState<WeaponEntry[]>(stats.weapons);
+  const [draftWeapons, setDraftWeapons] = useState<DraftWeaponEntry[]>(() =>
+    stats.weapons.map(toDraftWeapon)
+  );
 
   useEffect(() => {
     if (!editing) {
       setDraftName(stats.name);
-      setDraftGroup(stats.group || "");
-      setDraftWeapons(stats.weapons);
+      setDraftWeapons(stats.weapons.map(toDraftWeapon));
     }
-  }, [editing, stats.name, stats.group, stats.weapons]);
+  }, [editing, stats.name, stats.weapons]);
 
   const canEdit = isGM || stats.type === "pc";
+  const canDrag = isGM && !editing;
 
   const patch = (fn: (prev: DaggerheartStats) => DaggerheartStats) => {
     if (!canEdit) return;
@@ -71,9 +115,8 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
 
   const openEditor = () => {
     setDraftName(stats.name);
-    setDraftGroup(stats.group || "");
     setDraftWeapons(
-      stats.weapons.length > 0 ? stats.weapons.map((w) => ({ ...w })) : []
+      stats.weapons.length > 0 ? stats.weapons.map(toDraftWeapon) : []
     );
     setCollapsed(false);
     setEditing(true);
@@ -81,28 +124,23 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
 
   const commitEditor = () => {
     const cleanedName = draftName.trim() || stats.name;
-    const cleanedGroup = draftGroup.trim();
     const cleanedWeapons = draftWeapons
       .map((w) => ({
         id: w.id,
         name: w.name.trim(),
         formula: w.formula.trim(),
+        hitMod: parseModifierInput(w.hitModDraft),
       }))
       .filter((w) => w.name.length > 0 || w.formula.length > 0)
       .map((w) => ({
         ...w,
-        name: w.name || "Saldırı",
+        name: w.name || "Attack",
         formula: w.formula || "1d6",
       }));
-
-    if (isGM && cleanedGroup) {
-      onEnsureGroup(cleanedGroup);
-    }
 
     patch((prev) => ({
       ...prev,
       name: cleanedName,
-      group: isGM ? cleanedGroup : prev.group,
       weapons: cleanedWeapons,
     }));
 
@@ -151,10 +189,13 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
 
   const addDraftWeapon = () => {
     const id = `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setDraftWeapons((prev) => [...prev, { id, name: "", formula: "" }]);
+    setDraftWeapons((prev) => [
+      ...prev,
+      { id, name: "", formula: "", hitModDraft: "0" },
+    ]);
   };
 
-  const updateDraftWeapon = (
+  const updateDraftWeaponText = (
     weaponId: string,
     field: "name" | "formula",
     val: string
@@ -164,14 +205,54 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
     );
   };
 
+  const updateDraftWeaponHitMod = (weaponId: string, val: string) => {
+    const sanitized = sanitizeModifierDraft(val);
+    if (sanitized === null) return;
+    setDraftWeapons((prev) =>
+      prev.map((w) =>
+        w.id === weaponId ? { ...w, hitModDraft: sanitized } : w
+      )
+    );
+  };
+
+  const normalizeDraftWeaponHitMod = (weaponId: string) => {
+    setDraftWeapons((prev) =>
+      prev.map((w) =>
+        w.id === weaponId
+          ? {
+              ...w,
+              hitModDraft: formatModifierDraft(
+                parseModifierInput(w.hitModDraft)
+              ),
+            }
+          : w
+      )
+    );
+  };
+
   const removeDraftWeapon = (weaponId: string) => {
     setDraftWeapons((prev) => prev.filter((w) => w.id !== weaponId));
+  };
+
+  const handleDragStart = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canDrag) {
+      e.preventDefault();
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest("input, button, select, textarea")) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", tokenId);
+    onDragStartCard?.(tokenId);
   };
 
   const renderThresholdsCell = () => (
     <div
       className="stat-cell thresholds-cell"
-      title="Hasar Eşikleri — 1, 2 veya 3'e tıkla, anında HP düş"
+      title="Damage Thresholds — Click 1, 2, or 3 to subtract HP immediately"
     >
       <button
         type="button"
@@ -184,7 +265,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
       </button>
       <div className="th-chevron">
         <NumInput
-          ariaLabel="Major Eşiği"
+          ariaLabel="Major Threshold"
           className="th-input"
           value={stats.thresholds.major}
           disabled={!canEdit}
@@ -208,7 +289,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
       </button>
       <div className="th-chevron">
         <NumInput
-          ariaLabel="Severe Eşiği"
+          ariaLabel="Severe Threshold"
           className="th-input"
           value={stats.thresholds.severe}
           disabled={!canEdit}
@@ -237,14 +318,33 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
     <div
       className={`char-card ${stats.type} ${
         stats.hiddenInPanel ? "is-hidden-gm" : ""
-      } ${collapsed ? "is-collapsed" : ""}`}
+      } ${collapsed ? "is-collapsed" : ""} ${
+        isDragging ? "is-dragging" : ""
+      } ${dropPosition === "before" ? "drop-before" : ""} ${
+        dropPosition === "after" ? "drop-after" : ""
+      }`}
+      draggable={canDrag}
+      onDragStart={handleDragStart}
+      onDragOver={isGM ? (e) => onDragOverCard?.(e, tokenId) : undefined}
+      onDrop={isGM ? (e) => onDropOnCard?.(e, tokenId) : undefined}
+      onDragEnd={isGM ? onDragEndCard : undefined}
     >
       {/* Compact Header */}
       <div className="card-header">
+        {canDrag && (
+          <span
+            className="drag-handle"
+            title="Drag to reorder or move between groups"
+            aria-hidden="true"
+          >
+            ⋮⋮
+          </span>
+        )}
+
         <button
           type="button"
           className="collapse-btn"
-          title={collapsed ? "Kartı Aç" : "Kartı Küçült"}
+          title={collapsed ? "Expand Card" : "Collapse Card"}
           onClick={() => setCollapsed((v) => !v)}
         >
           {collapsed ? "▸" : "▾"}
@@ -253,7 +353,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
         <button
           type="button"
           className="portrait-btn"
-          title="Haritada Token'a Odaklan"
+          title="Focus Token on Map"
           onClick={() => onFocus(tokenId)}
         >
           <img src={imageUrl} alt={stats.name} className="portrait-img" />
@@ -268,7 +368,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                 value={draftName}
                 onChange={(e) => setDraftName(e.target.value)}
                 onKeyDown={handleEditorKeyDown}
-                placeholder="Karakter Adı"
+                placeholder="Character Name"
               />
             ) : (
               <span
@@ -284,7 +384,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
               type="button"
               className={`type-pill ${stats.type}`}
               disabled={!isGM}
-              title={isGM ? "PC / NPC değiştir" : stats.type.toUpperCase()}
+              title={isGM ? "Toggle PC / NPC" : stats.type.toUpperCase()}
               onClick={() => {
                 if (!isGM) return;
                 patch((prev) => ({
@@ -297,7 +397,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
             </button>
 
             {stats.hiddenInPanel && isGM && (
-              <span className="gm-tag" title="Panelde sadece GM görür">
+              <span className="gm-tag" title="Visible to GM only in panel">
                 GM
               </span>
             )}
@@ -332,8 +432,8 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
               className={`icon-btn ${stats.hiddenInPanel ? "active-warn" : ""}`}
               title={
                 stats.hiddenInPanel
-                  ? "Panelde Oyunculara Göster"
-                  : "Panelde Oyunculara Gizle (Token barları görünmeye devam eder)"
+                  ? "Show to Players in Panel"
+                  : "Hide from Players in Panel (Map bars remain visible)"
               }
               onClick={() =>
                 onUpdate(tokenId, (prev) => ({
@@ -350,11 +450,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
             <button
               type="button"
               className={`icon-btn ${editing ? "active-confirm" : ""}`}
-              title={
-                editing
-                  ? "Kaydet (Enter)"
-                  : "İsim, Grup ve Silahları Düzenle"
-              }
+              title={editing ? "Save (Enter)" : "Edit Name & Weapons"}
               onClick={() => (editing ? commitEditor() : openEditor())}
             >
               {editing ? <CheckIcon /> : <PencilIcon />}
@@ -365,7 +461,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
             <button
               type="button"
               className="icon-btn danger"
-              title="Tracker'dan Kaldır"
+              title="Remove from Tracker"
               onClick={() => onRemove(tokenId)}
             >
               <TrashIcon />
@@ -384,7 +480,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                 type="button"
                 className="stat-icon-btn"
                 disabled={!canEdit}
-                title="HP · Sol tık: -1 | Sağ tık: +1"
+                title="HP · Left click: -1 | Right click: +1"
                 onClick={handlePoolIconClick("hp")}
                 onContextMenu={handlePoolIconContextMenu("hp")}
               >
@@ -392,7 +488,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
               </button>
               <div className="pair-box">
                 <NumInput
-                  ariaLabel="HP Mevcut"
+                  ariaLabel="Current HP"
                   value={stats.hp.current}
                   max={stats.hp.max}
                   disabled={!canEdit}
@@ -405,7 +501,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                 />
                 <span className="slash">/</span>
                 <NumInput
-                  ariaLabel="HP Maksimum"
+                  ariaLabel="Max HP"
                   value={stats.hp.max}
                   disabled={!canEdit}
                   onCommit={(v) =>
@@ -424,7 +520,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                 type="button"
                 className="stat-icon-btn"
                 disabled={!canEdit}
-                title="Stress · Sol tık: -1 | Sağ tık: +1"
+                title="Stress · Left click: -1 | Right click: +1"
                 onClick={handlePoolIconClick("stress")}
                 onContextMenu={handlePoolIconContextMenu("stress")}
               >
@@ -432,7 +528,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
               </button>
               <div className="pair-box">
                 <NumInput
-                  ariaLabel="Stress Mevcut"
+                  ariaLabel="Current Stress"
                   value={stats.stress.current}
                   max={stats.stress.max}
                   disabled={!canEdit}
@@ -448,7 +544,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                 />
                 <span className="slash">/</span>
                 <NumInput
-                  ariaLabel="Stress Maksimum"
+                  ariaLabel="Max Stress"
                   value={stats.stress.max}
                   disabled={!canEdit}
                   onCommit={(v) =>
@@ -472,7 +568,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                     type="button"
                     className="stat-icon-btn"
                     disabled={!canEdit}
-                    title="Armor · Sol tık: -1 | Sağ tık: +1"
+                    title="Armor · Left click: -1 | Right click: +1"
                     onClick={handlePoolIconClick("armor")}
                     onContextMenu={handlePoolIconContextMenu("armor")}
                   >
@@ -480,7 +576,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                   </button>
                   <div className="pair-box">
                     <NumInput
-                      ariaLabel="Armor Mevcut"
+                      ariaLabel="Current Armor"
                       value={stats.armor.current}
                       max={stats.armor.max}
                       disabled={!canEdit}
@@ -496,7 +592,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                     />
                     <span className="slash">/</span>
                     <NumInput
-                      ariaLabel="Armor Maksimum"
+                      ariaLabel="Max Armor"
                       value={stats.armor.max}
                       disabled={!canEdit}
                       onCommit={(v) =>
@@ -517,7 +613,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                     type="button"
                     className="stat-icon-btn"
                     disabled={!canEdit}
-                    title="Hope · Sol tık: -1 | Sağ tık: +1"
+                    title="Hope · Left click: -1 | Right click: +1"
                     onClick={handlePoolIconClick("hope")}
                     onContextMenu={handlePoolIconContextMenu("hope")}
                   >
@@ -525,7 +621,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                   </button>
                   <div className="pair-box">
                     <NumInput
-                      ariaLabel="Hope Mevcut"
+                      ariaLabel="Current Hope"
                       value={stats.hope.current}
                       max={stats.hope.max}
                       disabled={!canEdit}
@@ -541,7 +637,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                     />
                     <span className="slash">/</span>
                     <NumInput
-                      ariaLabel="Hope Maksimum"
+                      ariaLabel="Max Hope"
                       value={stats.hope.max}
                       disabled={!canEdit}
                       onCommit={(v) =>
@@ -593,15 +689,32 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
               {stats.weapons.map((w) => (
                 <div key={w.id} className="weapon-row">
                   <span className="weapon-name" title={w.name}>
-                    {w.name || "Saldırı"}
+                    {w.name || "Attack"}
                   </span>
+
+                  {/* PC Automated Attack Targeting Button (Sword) */}
+                  {stats.type === "pc" && (
+                    <button
+                      type="button"
+                      className="weapon-attack-btn"
+                      title={`Target NPC(s) on map (2d12 ${formatHitMod(
+                        w.hitMod
+                      )} -> ${w.formula}) · Shift+Click: Full → 1/2 → Remove`}
+                      onClick={() => onStartAttack(character, w)}
+                    >
+                      <SwordIcon size={12} />
+                      <span>{formatHitMod(w.hitMod)}</span>
+                    </button>
+                  )}
+
+                  {/* Quick Damage Roll Button */}
                   <button
                     type="button"
                     className="weapon-roll-btn"
-                    title={`${w.formula} zar at`}
+                    title={`Roll damage only (${w.formula})`}
                     onClick={() => onRollWeapon(character, w)}
                   >
-                    <DiceIcon size={13} />
+                    <DiceIcon size={12} />
                     <span>{w.formula}</span>
                   </button>
                 </div>
@@ -612,52 +725,69 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
           {/* Edit Mode */}
           {editing && canEdit && (
             <div className="weapons-editor">
-              {isGM && (
-                <div className="group-assign-row">
-                  <span className="editor-mini-label">Grup</span>
-                  <input
-                    type="text"
-                    list={`dh-groups-${tokenId}`}
-                    className="w-input"
-                    placeholder="Grupsuz (veya grup adı yaz)"
-                    value={draftGroup}
-                    onChange={(e) => setDraftGroup(e.target.value)}
-                    onKeyDown={handleEditorKeyDown}
-                  />
-                  <datalist id={`dh-groups-${tokenId}`}>
-                    {availableGroups.map((g) => (
-                      <option key={g} value={g} />
-                    ))}
-                  </datalist>
+              {draftWeapons.length > 0 && (
+                <div
+                  className={`weapon-edit-headers ${
+                    stats.type === "pc" ? "is-pc" : "is-npc"
+                  }`}
+                >
+                  <span>Weapon</span>
+                  {stats.type === "pc" && <span>Hit</span>}
+                  <span>Damage</span>
+                  <span />
                 </div>
               )}
 
               {draftWeapons.map((w) => (
-                <div key={w.id} className="weapon-edit-row">
+                <div
+                  key={w.id}
+                  className={`weapon-edit-row ${
+                    stats.type === "pc" ? "is-pc" : "is-npc"
+                  }`}
+                >
                   <input
                     type="text"
                     className="w-input"
-                    placeholder="Silah / Saldırı adı"
+                    placeholder="Weapon / Attack"
                     value={w.name}
                     onChange={(e) =>
-                      updateDraftWeapon(w.id, "name", e.target.value)
+                      updateDraftWeaponText(w.id, "name", e.target.value)
                     }
                     onKeyDown={handleEditorKeyDown}
                   />
+
+                  {stats.type === "pc" && (
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      className="w-input w-mod-input"
+                      title="Attack Roll Bonus (+Hit Mod)"
+                      placeholder="+0"
+                      value={w.hitModDraft}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) =>
+                        updateDraftWeaponHitMod(w.id, e.target.value)
+                      }
+                      onBlur={() => normalizeDraftWeaponHitMod(w.id)}
+                      onKeyDown={handleEditorKeyDown}
+                    />
+                  )}
+
                   <input
                     type="text"
                     className="w-input"
-                    placeholder="1d8+1d6"
+                    placeholder="1d8+2"
                     value={w.formula}
                     onChange={(e) =>
-                      updateDraftWeapon(w.id, "formula", e.target.value)
+                      updateDraftWeaponText(w.id, "formula", e.target.value)
                     }
                     onKeyDown={handleEditorKeyDown}
                   />
+
                   <button
                     type="button"
                     className="icon-btn danger"
-                    title="Silahı Sil"
+                    title="Delete Weapon"
                     onClick={() => removeDraftWeapon(w.id)}
                   >
                     <TrashIcon size={13} />
@@ -671,14 +801,14 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                   className="add-weapon-btn"
                   onClick={addDraftWeapon}
                 >
-                  + Silah Ekle
+                  + Add Weapon
                 </button>
                 <button
                   type="button"
                   className="save-editor-btn"
                   onClick={commitEditor}
                 >
-                  Tamam (Enter)
+                  Done (Enter)
                 </button>
               </div>
             </div>

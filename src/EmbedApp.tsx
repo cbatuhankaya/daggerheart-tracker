@@ -74,7 +74,7 @@ export const EmbedApp: React.FC = () => {
   }, []);
 
   if (!tokenId || !stats) {
-    return <div className="embed-empty">Token seçilmedi</div>;
+    return <div className="embed-empty">No token selected</div>;
   }
 
   const canEdit = isGM || stats.type === "pc";
@@ -101,7 +101,7 @@ export const EmbedApp: React.FC = () => {
           <div className="embed-caption">HIT POINTS</div>
           <div className="embed-pill embed-hp">
             <NumInput
-              ariaLabel="HP"
+              ariaLabel="Current HP"
               className="embed-num"
               value={stats.hp.current}
               max={stats.hp.max}
@@ -167,7 +167,7 @@ export const EmbedApp: React.FC = () => {
           <div className="embed-caption">STRESS</div>
           <div className="embed-pill embed-stress">
             <NumInput
-              ariaLabel="Stress"
+              ariaLabel="Current Stress"
               className="embed-num"
               value={stats.stress.current}
               max={stats.stress.max}
@@ -234,7 +234,7 @@ export const EmbedApp: React.FC = () => {
           </div>
         </div>
 
-        {/* Evasion / Difficulty Block (no +/- buttons) */}
+        {/* Evasion / Difficulty Block */}
         <div className="embed-block embed-block-def">
           <div className="embed-caption">
             {stats.type === "pc" ? "EVASION" : "DIFFICULTY"}
@@ -256,10 +256,10 @@ export const EmbedApp: React.FC = () => {
         </div>
       </div>
 
-      {/* Bottom Thin Bar: Interactive Damage Thresholds (1 [Major ◆] 2 [Severe ◆] 3) */}
+      {/* Bottom Thin Bar: Interactive Damage Thresholds */}
       <div
         className="embed-thresholds-bar"
-        title="Hasar Eşikleri — 1, 2 veya 3'e tıkla, anında HP düş"
+        title="Damage Thresholds — Click 1, 2, or 3 to subtract HP immediately"
       >
         <button
           type="button"
@@ -272,7 +272,7 @@ export const EmbedApp: React.FC = () => {
         </button>
         <div className="th-chevron embed-th-chevron">
           <NumInput
-            ariaLabel="Major Eşiği"
+            ariaLabel="Major Threshold"
             className="th-input"
             value={stats.thresholds.major}
             disabled={!canEdit}
@@ -296,7 +296,7 @@ export const EmbedApp: React.FC = () => {
         </button>
         <div className="th-chevron embed-th-chevron">
           <NumInput
-            ariaLabel="Severe Eşiği"
+            ariaLabel="Severe Threshold"
             className="th-input"
             value={stats.thresholds.severe}
             disabled={!canEdit}
