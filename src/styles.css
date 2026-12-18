@@ -1293,11 +1293,22 @@ input[type="number"] {
 .toast-body #root {
   background: transparent !important;
   padding: 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.toast-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
 }
 
 .roll-toast-card {
   width: 100%;
-  height: 100%;
+  height: auto;
+  flex-shrink: 0;
   background: #11141d;
   border: 2px solid #475569;
   border-radius: 12px;
@@ -1305,8 +1316,16 @@ input[type="number"] {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  gap: 4px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
   animation: toastPop 0.16s ease-out;
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+.roll-toast-card.is-exiting {
+  opacity: 0;
+  transform: translateX(12px) scale(0.97);
+  pointer-events: none;
 }
 
 @keyframes toastPop {
@@ -1851,5 +1870,17 @@ input[type="number"] {
   font-size: 10px;
   font-weight: 700;
   color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.toast-half-badge {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  letter-spacing: 0.2px;
   flex-shrink: 0;
 }

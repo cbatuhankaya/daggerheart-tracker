@@ -8,7 +8,36 @@ import {
   DualityOutcome,
   DualityRollPayload,
   StandardRollPayload,
+  TargetDamageMode,
 } from "../types";
+
+export function sanitizeModifierDraft(raw: string): string | null {
+  if (!/^[+-]?\d{0,3}$/.test(raw)) {
+    return null;
+  }
+  // Collapse leading zeros while preserving standalone "0" or bare sign "-" / "+"
+  return raw.replace(/^([+-]?)0+(\d+)$/, "$1$2");
+}
+
+export function parseModifierInput(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "-" || trimmed === "+") {
+    return 0;
+  }
+  const parsed = parseInt(trimmed, 10);
+  if (Number.isNaN(parsed) || parsed === 0) {
+    return 0;
+  }
+  return Math.max(-99, Math.min(99, parsed));
+}
+
+export function formatModifierDraft(value: number): string {
+  const safe = Number.isFinite(value)
+    ? Math.max(-99, Math.min(99, Math.round(value)))
+    : 0;
+  if (safe > 0) return `+${safe}`;
+  return `${safe}`;
+}
 
 function rollDie(sides: number): number {
   return Math.floor(Math.random() * sides) + 1;
@@ -185,6 +214,7 @@ export interface AttackTargetInput {
   name: string;
   defense: number;
   thresholds: DamageThresholds;
+  damageMode?: TargetDamageMode;
 }
 
 /**
@@ -245,6 +275,7 @@ export function createAttackRoll(params: {
       targetName: target.name,
       defense: target.defense,
       isHit: false,
+      damageMode: target.damageMode ?? "full",
     }));
 
     return {
@@ -255,7 +286,7 @@ export function createAttackRoll(params: {
       rollerName: params.rollerName,
       rollerColor: params.rollerColor,
       attackerName: params.attackerName,
-      weaponName: params.weaponName || "Attack",
+      weaponName: params.weaponName || "Saldırı",
       targets,
       hopeDie,
       fearDie,
@@ -280,16 +311,20 @@ export function createAttackRoll(params: {
 
   const targets: AttackTargetResult[] = preliminaryHits.map(
     ({ target, isHit }) => {
+      const damageMode: TargetDamageMode = target.damageMode ?? "full";
       if (!isHit) {
         return {
           tokenId: target.tokenId,
           targetName: target.name,
           defense: target.defense,
           isHit: false,
+          damageMode,
         };
       }
+      const effectiveDamage =
+        damageMode === "half" ? Math.ceil(damageTotal / 2) : damageTotal;
       const { severity, hpLost } = evaluateDamageThresholds(
-        damageTotal,
+        effectiveDamage,
         target.thresholds
       );
       return {
@@ -297,6 +332,8 @@ export function createAttackRoll(params: {
         targetName: target.name,
         defense: target.defense,
         isHit: true,
+        damageMode,
+        effectiveDamage,
         severity,
         hpLost,
       };
@@ -311,7 +348,7 @@ export function createAttackRoll(params: {
     rollerName: params.rollerName,
     rollerColor: params.rollerColor,
     attackerName: params.attackerName,
-    weaponName: params.weaponName || "Attack",
+    weaponName: params.weaponName || "Saldırı",
     targets,
     hopeDie,
     fearDie,
@@ -384,6 +421,7 @@ export function createGmAttackRoll(params: {
       targetName: target.name,
       defense: target.defense,
       isHit: false,
+      damageMode: target.damageMode ?? "full",
     }));
 
     return {
@@ -394,7 +432,7 @@ export function createGmAttackRoll(params: {
       rollerName: params.rollerName,
       rollerColor: params.rollerColor,
       attackerName: params.attackerName,
-      weaponName: "GM Attack",
+      weaponName: "GM Saldırısı",
       targets,
       d20Rolls,
       d20Chosen,
@@ -415,16 +453,20 @@ export function createGmAttackRoll(params: {
 
   const targets: AttackTargetResult[] = preliminaryHits.map(
     ({ target, isHit }) => {
+      const damageMode: TargetDamageMode = target.damageMode ?? "full";
       if (!isHit) {
         return {
           tokenId: target.tokenId,
           targetName: target.name,
           defense: target.defense,
           isHit: false,
+          damageMode,
         };
       }
+      const effectiveDamage =
+        damageMode === "half" ? Math.ceil(damageTotal / 2) : damageTotal;
       const { severity, hpLost } = evaluateDamageThresholds(
-        damageTotal,
+        effectiveDamage,
         target.thresholds
       );
       return {
@@ -432,6 +474,8 @@ export function createGmAttackRoll(params: {
         targetName: target.name,
         defense: target.defense,
         isHit: true,
+        damageMode,
+        effectiveDamage,
         severity,
         hpLost,
       };
@@ -446,7 +490,7 @@ export function createGmAttackRoll(params: {
     rollerName: params.rollerName,
     rollerColor: params.rollerColor,
     attackerName: params.attackerName,
-    weaponName: "GM Attack",
+    weaponName: "GM Saldırısı",
     targets,
     d20Rolls,
     d20Chosen,
@@ -481,10 +525,10 @@ export function formatRollNotification(
   if (roll.kind === "duality") {
     const outcomeLabel =
       roll.outcome === "critical"
-        ? "CRITICAL!"
+        ? "KRİTİK!"
         : roll.outcome === "hope"
-        ? "with Hope"
-        : "with Fear";
+        ? "Umut ile"
+        : "Korku ile";
     const who = roll.characterName || roll.rollerName;
     return `${prefix}${who} · Duality: ${roll.total} (${outcomeLabel}) [H:${roll.hopeDie} / F:${roll.fearDie}]`;
   }
@@ -493,15 +537,17 @@ export function formatRollNotification(
 
   if (roll.targets.length === 1) {
     const t = roll.targets[0];
+    const halfTag = t.damageMode === "half" ? " 1/2" : "";
+    const dmgVal = t.effectiveDamage ?? roll.damageTotal ?? 0;
     const resultLabel = t.isHit
-      ? `${roll.isCritical ? "CRIT " : ""}HIT -> ${roll.damageTotal} dmg (-${t.hpLost} HP)`
-      : `MISS vs ${defLabel} ${t.defense}`;
+      ? `${roll.isCritical ? "KRİTİK " : ""}İSABET${halfTag} -> ${dmgVal} hasar (-${t.hpLost} HP)`
+      : `MISS${halfTag} (${defLabel} ${t.defense})`;
     return `${prefix}${roll.attackerName} -> ${t.targetName} (${roll.weaponName}): ${roll.attackTotal} (${resultLabel})`;
   }
 
   const hitCount = roll.targets.filter((t) => t.isHit).length;
   const summary = roll.anyHit
-    ? `${roll.isCritical ? "CRIT " : ""}${hitCount}/${roll.targets.length} HIT -> ${roll.damageTotal} dmg`
-    : `ALL MISS (${roll.targets.length} targets)`;
+    ? `${roll.isCritical ? "KRİTİK " : ""}${hitCount}/${roll.targets.length} İSABET -> ${roll.damageTotal} hasar`
+    : `TÜMÜ MISS (${roll.targets.length} hedef)`;
   return `${prefix}${roll.attackerName} (${roll.weaponName}): ${roll.attackTotal} (${summary})`;
 }

@@ -42,8 +42,11 @@ import {
 import {
   createDualityRoll,
   createWeaponRoll,
+  formatModifierDraft,
   makeId,
+  parseModifierInput,
   rollFormula,
+  sanitizeModifierDraft,
 } from "./utils/dice";
 import { showRollToastPopover } from "./utils/rollToast";
 import { CharacterCard } from "./components/CharacterCard";
@@ -156,7 +159,7 @@ export const App: React.FC = () => {
 
   const [showDualityBar, setShowDualityBar] = useState(false);
   const [selectedPcId, setSelectedPcId] = useState<string>(loadSavedPcId);
-  const [dualityMod, setDualityMod] = useState<number>(0);
+  const [dualityModDraft, setDualityModDraft] = useState<string>("0");
   const [advMode, setAdvMode] = useState<AdvantageMode>("none");
   const [gmAdvMode, setGmAdvMode] = useState<AdvantageMode>("none");
   const [secretRoll, setSecretRoll] = useState(false);
@@ -705,7 +708,7 @@ export const App: React.FC = () => {
 
     if (!payload) {
       await OBR.notification.show(
-        `Invalid dice formula: "${weapon.formula}" (e.g. 1d8+2)`,
+        `Geçersiz zar formülü: "${weapon.formula}" (ör. 1d8+2)`,
         "WARNING"
       );
       return;
@@ -720,14 +723,14 @@ export const App: React.FC = () => {
       rollerName: playerName,
       rollerColor: playerColor,
       characterName: attack.name,
-      weaponName: "GM Attack",
+      weaponName: "GM Saldırısı",
       formula: attack.formula,
       isSecret: secretRoll,
     });
 
     if (!payload) {
       await OBR.notification.show(
-        `Invalid dice formula: "${attack.formula}" (e.g. 1d8+1)`,
+        `Geçersiz zar formülü: "${attack.formula}" (ör. 1d8+1)`,
         "WARNING"
       );
       return;
@@ -753,9 +756,6 @@ export const App: React.FC = () => {
     await OBR.tool.activateTool(TARGET_TOOL_ID);
     await OBR.tool.activateMode(TARGET_TOOL_ID, TARGET_MODE_ID);
     await OBR.notification.show(message, "INFO");
-
-    // Close the popover so the map is immediately unobstructed for clicking target(s)
-    await OBR.action.close();
   };
 
   const handleStartAttack = async (
@@ -765,7 +765,7 @@ export const App: React.FC = () => {
     const formula = weapon.formula || "1d6";
     if (!rollFormula(formula)) {
       await OBR.notification.show(
-        `Invalid damage formula: "${formula}" (e.g. 1d8+2)`,
+        `Geçersiz hasar formülü: "${formula}" (ör. 1d8+2)`,
         "WARNING"
       );
       return;
@@ -775,7 +775,7 @@ export const App: React.FC = () => {
       attackSource: "pc",
       attackerTokenId: character.tokenId,
       attackerName: character.stats.name,
-      weaponName: weapon.name || "Attack",
+      weaponName: weapon.name || "Saldırı",
       hitMod: weapon.hitMod ?? 0,
       damageFormula: formula,
       advantageMode: advMode,
@@ -789,7 +789,7 @@ export const App: React.FC = () => {
       pending.hitMod >= 0 ? `+${pending.hitMod}` : `${pending.hitMod}`;
     await activatePendingAttack(
       pending,
-      `Targeting: ${pending.attackerName} (${pending.weaponName} ${modLabel}) — Click an NPC, or Shift+Click multiple & release Shift (Esc to cancel)`
+      `Hedefleme: ${pending.attackerName} (${pending.weaponName} ${modLabel}) — Tek hedef için tıkla, çoklu hedef için Shift+Tık (1: Tam, 2: 1/2, 3: Kaldır) ve Shift'i bırak (İptal: Esc)`
     );
   };
 
@@ -798,7 +798,7 @@ export const App: React.FC = () => {
     const formula = attack.formula || "1d6";
     if (!rollFormula(formula)) {
       await OBR.notification.show(
-        `Invalid damage formula: "${formula}" (e.g. 1d8+1)`,
+        `Geçersiz hasar formülü: "${formula}" (ör. 1d8+1)`,
         "WARNING"
       );
       return;
@@ -806,8 +806,8 @@ export const App: React.FC = () => {
 
     const pending: PendingAttack = {
       attackSource: "gm",
-      attackerName: attack.name || "Adversary",
-      weaponName: "GM Attack",
+      attackerName: attack.name || "Düşman",
+      weaponName: "GM Saldırısı",
       hitMod: attack.hitMod,
       damageFormula: formula,
       advantageMode: gmAdvMode,
@@ -821,13 +821,15 @@ export const App: React.FC = () => {
       pending.hitMod >= 0 ? `+${pending.hitMod}` : `${pending.hitMod}`;
     await activatePendingAttack(
       pending,
-      `GM Targeting: ${pending.attackerName} (${modLabel}, ${pending.damageFormula}) — Click a PC, or Shift+Click multiple & release Shift (Esc to cancel)`
+      `GM Hedefleme: ${pending.attackerName} (${modLabel}, ${pending.damageFormula}) — Tek PC için tıkla, çoklu hedef için Shift+Tık (1: Tam, 2: 1/2, 3: Kaldır) ve Shift'i bırak (İptal: Esc)`
     );
   };
 
   const handleRollDuality = async () => {
     const isSecret = isGM && secretRoll;
     const currentAdv = advMode;
+    const parsedMod = parseModifierInput(dualityModDraft);
+    setDualityModDraft(formatModifierDraft(parsedMod));
 
     // One-shot Advantage/Disadvantage automatically resets on any PC Duality roll
     if (currentAdv !== "none") {
@@ -838,7 +840,7 @@ export const App: React.FC = () => {
       rollerName: playerName,
       rollerColor: playerColor,
       characterName: activePcForDuality?.stats.name,
-      modifier: dualityMod,
+      modifier: parsedMod,
       advantageMode: currentAdv,
       isSecret,
     });
@@ -1007,11 +1009,21 @@ export const App: React.FC = () => {
             <label className="duality-mod-wrap">
               <span>Mod</span>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 className="duality-mod-input"
-                value={dualityMod}
-                onChange={(e) =>
-                  setDualityMod(parseInt(e.target.value || "0", 10) || 0)
+                value={dualityModDraft}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => {
+                  const sanitized = sanitizeModifierDraft(e.target.value);
+                  if (sanitized !== null) {
+                    setDualityModDraft(sanitized);
+                  }
+                }}
+                onBlur={() =>
+                  setDualityModDraft(
+                    formatModifierDraft(parseModifierInput(dualityModDraft))
+                  )
                 }
               />
             </label>
@@ -1306,8 +1318,8 @@ const RollLine: React.FC<{ roll: RollPayload }> = ({ roll }) => {
         {roll.isSecret && <span className="roll-gm-badge">GM</span>}
         <span className="roll-who">
           {isMulti
-            ? `${roll.attackerName} → ${roll.targets.length} Targets`
-            : `${roll.attackerName} → ${single?.targetName ?? "Target"}`}
+            ? `${roll.attackerName} → ${roll.targets.length} Hedef`
+            : `${roll.attackerName} → ${single?.targetName ?? "Hedef"}`}
         </span>
         <span className={`roll-total ${totalOutcomeClass}`}>
           {roll.attackTotal}
@@ -1315,19 +1327,23 @@ const RollLine: React.FC<{ roll: RollPayload }> = ({ roll }) => {
         {isMulti ? (
           roll.anyHit ? (
             <span className="roll-hit-tag">
-              {roll.isCritical ? "CRIT " : ""}
-              {hitCount}/{roll.targets.length} HIT · {roll.damageTotal} dmg
+              {roll.isCritical ? "KRİTİK " : ""}
+              {hitCount}/{roll.targets.length} İSABET · {roll.damageTotal} hasar
             </span>
           ) : (
-            <span className="roll-miss-tag">ALL MISS</span>
+            <span className="roll-miss-tag">TÜMÜ MISS</span>
           )
         ) : roll.anyHit && single ? (
           <span className="roll-hit-tag">
-            {roll.isCritical ? "CRIT " : ""}HIT · {roll.damageTotal} dmg (-
-            {single.hpLost} HP)
+            {roll.isCritical ? "KRİTİK " : ""}İSABET
+            {single.damageMode === "half" ? " (1/2)" : ""} ·{" "}
+            {single.effectiveDamage ?? roll.damageTotal} hasar (-{single.hpLost}{" "}
+            HP)
           </span>
         ) : (
-          <span className="roll-miss-tag">MISS</span>
+          <span className="roll-miss-tag">
+            MISS{single?.damageMode === "half" ? " (1/2)" : ""}
+          </span>
         )}
       </div>
     );

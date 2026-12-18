@@ -5,6 +5,11 @@ import {
   WeaponEntry,
 } from "../types";
 import {
+  formatModifierDraft,
+  parseModifierInput,
+  sanitizeModifierDraft,
+} from "../utils/dice";
+import {
   ArmorIcon,
   CheckIcon,
   DiceIcon,
@@ -48,6 +53,22 @@ interface CharacterCardProps {
 
 type PoolKey = "hp" | "stress" | "armor" | "hope";
 
+interface DraftWeaponEntry {
+  id: string;
+  name: string;
+  formula: string;
+  hitModDraft: string;
+}
+
+function toDraftWeapon(w: WeaponEntry): DraftWeaponEntry {
+  return {
+    id: w.id,
+    name: w.name,
+    formula: w.formula,
+    hitModDraft: formatModifierDraft(w.hitMod ?? 0),
+  };
+}
+
 function formatHitMod(mod: number | undefined): string {
   const n = typeof mod === "number" && Number.isFinite(mod) ? mod : 0;
   return n >= 0 ? `+${n}` : `${n}`;
@@ -73,12 +94,14 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
   const [collapsed, setCollapsed] = useState(false);
 
   const [draftName, setDraftName] = useState(stats.name);
-  const [draftWeapons, setDraftWeapons] = useState<WeaponEntry[]>(stats.weapons);
+  const [draftWeapons, setDraftWeapons] = useState<DraftWeaponEntry[]>(() =>
+    stats.weapons.map(toDraftWeapon)
+  );
 
   useEffect(() => {
     if (!editing) {
       setDraftName(stats.name);
-      setDraftWeapons(stats.weapons);
+      setDraftWeapons(stats.weapons.map(toDraftWeapon));
     }
   }, [editing, stats.name, stats.weapons]);
 
@@ -93,7 +116,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
   const openEditor = () => {
     setDraftName(stats.name);
     setDraftWeapons(
-      stats.weapons.length > 0 ? stats.weapons.map((w) => ({ ...w })) : []
+      stats.weapons.length > 0 ? stats.weapons.map(toDraftWeapon) : []
     );
     setCollapsed(false);
     setEditing(true);
@@ -106,15 +129,12 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
         id: w.id,
         name: w.name.trim(),
         formula: w.formula.trim(),
-        hitMod:
-          typeof w.hitMod === "number" && Number.isFinite(w.hitMod)
-            ? Math.max(-99, Math.min(99, Math.round(w.hitMod)))
-            : 0,
+        hitMod: parseModifierInput(w.hitModDraft),
       }))
       .filter((w) => w.name.length > 0 || w.formula.length > 0)
       .map((w) => ({
         ...w,
-        name: w.name || "Attack",
+        name: w.name || "Saldırı",
         formula: w.formula || "1d6",
       }));
 
@@ -171,7 +191,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
     const id = `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setDraftWeapons((prev) => [
       ...prev,
-      { id, name: "", formula: "", hitMod: 0 },
+      { id, name: "", formula: "", hitModDraft: "0" },
     ]);
   };
 
@@ -186,11 +206,25 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
   };
 
   const updateDraftWeaponHitMod = (weaponId: string, val: string) => {
-    const parsed = parseInt(val, 10);
+    const sanitized = sanitizeModifierDraft(val);
+    if (sanitized === null) return;
+    setDraftWeapons((prev) =>
+      prev.map((w) =>
+        w.id === weaponId ? { ...w, hitModDraft: sanitized } : w
+      )
+    );
+  };
+
+  const normalizeDraftWeaponHitMod = (weaponId: string) => {
     setDraftWeapons((prev) =>
       prev.map((w) =>
         w.id === weaponId
-          ? { ...w, hitMod: Number.isNaN(parsed) ? 0 : parsed }
+          ? {
+              ...w,
+              hitModDraft: formatModifierDraft(
+                parseModifierInput(w.hitModDraft)
+              ),
+            }
           : w
       )
     );
@@ -663,9 +697,9 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                     <button
                       type="button"
                       className="weapon-attack-btn"
-                      title={`Target NPC(s) on map (2d12 ${formatHitMod(
+                      title={`Haritada NPC hedefle (2d12 ${formatHitMod(
                         w.hitMod
-                      )} -> ${w.formula}) · Shift+Click for multi-target`}
+                      )} -> ${w.formula}) · Shift+Tık: Tam → 1/2 → Kaldır`}
                       onClick={() => onStartAttack(character, w)}
                     >
                       <SwordIcon size={12} />
@@ -724,14 +758,17 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
 
                   {stats.type === "pc" && (
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="numeric"
                       className="w-input w-mod-input"
-                      title="Attack Roll Bonus (+Hit Mod)"
+                      title="Saldırı Bonusu (+Hit Mod)"
                       placeholder="+0"
-                      value={w.hitMod ?? 0}
+                      value={w.hitModDraft}
+                      onFocus={(e) => e.currentTarget.select()}
                       onChange={(e) =>
                         updateDraftWeaponHitMod(w.id, e.target.value)
                       }
+                      onBlur={() => normalizeDraftWeaponHitMod(w.id)}
                       onKeyDown={handleEditorKeyDown}
                     />
                   )}

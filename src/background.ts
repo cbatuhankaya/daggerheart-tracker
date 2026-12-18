@@ -1,5 +1,6 @@
-import OBR, { buildShape, isImage, Item } from "@owlbear-rodeo/sdk";
+import OBR, { buildLabel, buildShape, isImage, Item } from "@owlbear-rodeo/sdk";
 import {
+  AttackSource,
   createDefaultStats,
   EXTENSION_ID,
   GameActionPayload,
@@ -17,6 +18,7 @@ import {
   STATS_METADATA_KEY,
   TARGET_MODE_ID,
   TARGET_TOOL_ID,
+  TargetDamageMode,
 } from "./types";
 import {
   AttackTargetInput,
@@ -33,11 +35,18 @@ import { removeTokenOverlays, syncAllOverlays } from "./utils/overlays";
 import { showRollToastPopover } from "./utils/rollToast";
 
 const TARGET_RING_PREFIX = "dh-target-ring-";
+const TARGET_HALF_LABEL_PREFIX = "dh-target-ring-half-";
+
+interface SelectedTarget {
+  tokenId: string;
+  damageMode: TargetDamageMode;
+}
 
 let syncTimer: number | null = null;
 let isSyncing = false;
 let activePendingAttack: PendingAttack | null = null;
-let selectedTargetIds: string[] = [];
+let selectedTargets: SelectedTarget[] = [];
+let targetingSessionId = 0;
 let isExecutingAttack = false;
 let toggleChain: Promise<void> = Promise.resolve();
 const activeRingIds = new Set<string>();
@@ -81,19 +90,35 @@ function clearPendingAttack(): void {
   }
 }
 
-async function addTargetRing(token: Item, ringColor: string): Promise<void> {
+async function renderTargetRing(
+  token: Item,
+  attackSource: AttackSource,
+  damageMode: TargetDamageMode,
+  sessionId: number
+): Promise<void> {
   const ringId = `${TARGET_RING_PREFIX}${token.id}`;
+  const halfLabelId = `${TARGET_HALF_LABEL_PREFIX}${token.id}`;
+
   try {
     const bounds = await OBR.scene.items.getItemBounds([token.id]);
-    // Guard against deselection or attack execution completing during await
-    if (!selectedTargetIds.includes(token.id)) return;
+    // Guard against deselection, mode change, new attack start, or execution during await
+    if (sessionId !== targetingSessionId) return;
+    const current = selectedTargets.find((t) => t.tokenId === token.id);
+    if (!current || current.damageMode !== damageMode) return;
 
     const diameter = Math.max(bounds.width, bounds.height) * 1.14;
     const strokeW = Math.max(4, Math.round(diameter * 0.038));
 
-    const ring = buildShape()
+    const isHalf = damageMode === "half";
+    const ringColor = isHalf
+      ? "#38bdf8"
+      : attackSource === "gm"
+      ? "#f59e0b"
+      : "#ef4444";
+
+    const ringBuilder = buildShape()
       .id(ringId)
-      .name("DH Target Ring")
+      .name(isHalf ? "DH Target Ring (1/2)" : "DH Target Ring")
       .layer("ATTACHMENT")
       .locked(true)
       .disableHit(true)
@@ -104,34 +129,87 @@ async function addTargetRing(token: Item, ringColor: string): Promise<void> {
       .width(diameter)
       .height(diameter)
       .fillColor(ringColor)
-      .fillOpacity(0.14)
+      .fillOpacity(isHalf ? 0.12 : 0.14)
       .strokeColor(ringColor)
       .strokeWidth(strokeW)
-      .strokeOpacity(0.95)
-      .build();
+      .strokeOpacity(0.95);
 
-    if (activeRingIds.has(ringId)) {
-      await OBR.scene.local.deleteItems([ringId]);
+    if (isHalf) {
+      ringBuilder.strokeDash([
+        Math.max(10, Math.round(diameter * 0.12)),
+        Math.max(8, Math.round(diameter * 0.08)),
+      ]);
     }
+
+    const itemsToAdd: Item[] = [ringBuilder.build()];
+    const toDelete: string[] = [];
+    if (activeRingIds.has(ringId)) toDelete.push(ringId);
+    if (activeRingIds.has(halfLabelId)) {
+      toDelete.push(halfLabelId);
+      activeRingIds.delete(halfLabelId);
+    }
+
+    if (isHalf) {
+      const halfLabel = buildLabel()
+        .id(halfLabelId)
+        .name("DH Target Half Badge")
+        .layer("ATTACHMENT")
+        .locked(true)
+        .disableHit(true)
+        .visible(true)
+        .zIndex((token.zIndex ?? 0) + 51)
+        .position({
+          x: bounds.center.x,
+          y: bounds.min.y - Math.max(6, Math.round(diameter * 0.04)),
+        })
+        .plainText("1/2")
+        .fontSize(14)
+        .fontWeight(700)
+        .fillColor("#e0f2fe")
+        .backgroundColor("#0c4a6e")
+        .backgroundOpacity(0.94)
+        .cornerRadius(6)
+        .padding(4)
+        .pointerWidth(0)
+        .pointerHeight(0)
+        .build();
+      itemsToAdd.push(halfLabel);
+      activeRingIds.add(halfLabelId);
+    }
+
+    if (toDelete.length > 0) {
+      await OBR.scene.local.deleteItems(toDelete);
+    }
+
+    // Final guard right before writing local items
+    if (sessionId !== targetingSessionId) {
+      activeRingIds.delete(ringId);
+      activeRingIds.delete(halfLabelId);
+      return;
+    }
+
     activeRingIds.add(ringId);
-    await OBR.scene.local.addItems([ring]);
+    await OBR.scene.local.addItems(itemsToAdd);
   } catch (err) {
-    console.error("[Daggerheart Tracker] Failed to add target ring:", err);
+    console.error("[Daggerheart Tracker] Failed to render target ring:", err);
   }
 }
 
 async function removeTargetRing(tokenId: string): Promise<void> {
   const ringId = `${TARGET_RING_PREFIX}${tokenId}`;
+  const halfLabelId = `${TARGET_HALF_LABEL_PREFIX}${tokenId}`;
   activeRingIds.delete(ringId);
+  activeRingIds.delete(halfLabelId);
   try {
-    await OBR.scene.local.deleteItems([ringId]);
+    await OBR.scene.local.deleteItems([ringId, halfLabelId]);
   } catch {
     // Ignore if already removed
   }
 }
 
 async function clearAllTargetRings(): Promise<void> {
-  selectedTargetIds = [];
+  targetingSessionId += 1;
+  selectedTargets = [];
   const toDelete = new Set<string>(activeRingIds);
   activeRingIds.clear();
   try {
@@ -309,7 +387,7 @@ function validateTargetForPending(
   if (!token) {
     return {
       ok: false,
-      message: `Click a tracked ${expectedLabel} token to target (Shift+Click for multi-target, Esc to cancel).`,
+      message: `Hedeflemek için takip edilen bir ${expectedLabel} tokenına tıkla (Shift+Tık: Tam → 1/2 → Kaldır, iptal için Esc).`,
     };
   }
 
@@ -317,7 +395,7 @@ function validateTargetForPending(
   if (!isDaggerheartStats(rawStats)) {
     return {
       ok: false,
-      message: "That token is not tracked.",
+      message: "Bu token takip listesinde değil.",
     };
   }
 
@@ -327,19 +405,19 @@ function validateTargetForPending(
       ok: false,
       message:
         pending.attackSource === "gm"
-          ? "GM attacks can only target PC tokens (Esc to cancel)."
-          : "PC attacks can only target NPC tokens (Esc to cancel).",
+          ? "GM saldırıları yalnızca PC tokenlarını hedefleyebilir (iptal için Esc)."
+          : "PC saldırıları yalnızca NPC tokenlarını hedefleyebilir (iptal için Esc).",
     };
   }
 
   return { ok: true, token };
 }
 
-async function executeAttackOnTargetIds(
+async function executeAttackOnTargets(
   pending: PendingAttack,
-  targetIds: string[]
+  targets: SelectedTarget[]
 ): Promise<void> {
-  if (isExecutingAttack || targetIds.length === 0) return;
+  if (isExecutingAttack || targets.length === 0) return;
   isExecutingAttack = true;
 
   try {
@@ -352,15 +430,17 @@ async function executeAttackOnTargetIds(
     }
 
     const expectedType = pending.attackSource === "gm" ? "pc" : "npc";
-    const freshItems = await OBR.scene.items.getItems(targetIds);
+    const freshItems = await OBR.scene.items.getItems(
+      targets.map((t) => t.tokenId)
+    );
     const byId = new Map<string, Item>();
     for (const item of freshItems) {
       byId.set(item.id, item);
     }
 
     const targetInputs: AttackTargetInput[] = [];
-    for (const id of targetIds) {
-      const item = byId.get(id);
+    for (const selected of targets) {
+      const item = byId.get(selected.tokenId);
       if (!item) continue;
       const raw = item.metadata?.[STATS_METADATA_KEY];
       if (!isDaggerheartStats(raw)) continue;
@@ -371,6 +451,7 @@ async function executeAttackOnTargetIds(
         name: stats.name,
         defense: stats.evasionOrDifficulty,
         thresholds: stats.thresholds,
+        damageMode: selected.damageMode,
       });
     }
 
@@ -379,7 +460,7 @@ async function executeAttackOnTargetIds(
 
     if (targetInputs.length === 0) {
       await OBR.notification.show(
-        "No valid targets remained for the attack.",
+        "Saldırı için geçerli hedef kalmadı.",
         "WARNING"
       );
       return;
@@ -411,7 +492,7 @@ async function executeAttackOnTargetIds(
 
     if (!attackPayload) {
       await OBR.notification.show(
-        `Invalid damage formula: "${pending.damageFormula}" (e.g. 1d8+2)`,
+        `Geçersiz hasar formülü: "${pending.damageFormula}" (ör. 1d8+2)`,
         "WARNING"
       );
       return;
@@ -478,17 +559,18 @@ async function handleAttackTargetClick(
   const pending = readPendingAttack();
   if (!pending) {
     await OBR.notification.show(
-      "Click a sword icon in Daggerheart Tracker first to start targeting.",
+      "Hedefleme başlatmak için önce Daggerheart Tracker'da bir kılıç simgesine tıkla.",
       "INFO"
     );
     await exitTargetingTool();
     return;
   }
 
-  // Shift + Left Click toggles multi-target selection with local-only highlight rings
+  // Shift + Left Click 3-step cycle: 1st = Full (100%), 2nd = Half (1/2), 3rd = Remove
   if (shiftKey) {
     toggleChain = toggleChain.then(async () => {
       if (isExecutingAttack) return;
+      const sessionId = targetingSessionId;
       const resolved = await resolveTargetToken(clickedItem);
       const check = validateTargetForPending(pending, resolved);
       if (!check.ok) {
@@ -497,15 +579,16 @@ async function handleAttackTargetClick(
       }
 
       const token = check.token;
-      const existingIdx = selectedTargetIds.indexOf(token.id);
-      if (existingIdx >= 0) {
-        selectedTargetIds.splice(existingIdx, 1);
-        await removeTargetRing(token.id);
+      const existing = selectedTargets.find((t) => t.tokenId === token.id);
+      if (!existing) {
+        selectedTargets.push({ tokenId: token.id, damageMode: "full" });
+        await renderTargetRing(token, pending.attackSource, "full", sessionId);
+      } else if (existing.damageMode === "full") {
+        existing.damageMode = "half";
+        await renderTargetRing(token, pending.attackSource, "half", sessionId);
       } else {
-        selectedTargetIds.push(token.id);
-        const ringColor =
-          pending.attackSource === "gm" ? "#f59e0b" : "#ef4444";
-        await addTargetRing(token, ringColor);
+        selectedTargets = selectedTargets.filter((t) => t.tokenId !== token.id);
+        await removeTargetRing(token.id);
       }
     });
     await toggleChain;
@@ -518,16 +601,19 @@ async function handleAttackTargetClick(
 
   const resolved = await resolveTargetToken(clickedItem);
 
-  if (selectedTargetIds.length > 0) {
+  if (selectedTargets.length > 0) {
     if (resolved) {
       const check = validateTargetForPending(pending, resolved);
-      if (check.ok && !selectedTargetIds.includes(check.token.id)) {
-        selectedTargetIds.push(check.token.id);
+      if (
+        check.ok &&
+        !selectedTargets.some((t) => t.tokenId === check.token.id)
+      ) {
+        selectedTargets.push({ tokenId: check.token.id, damageMode: "full" });
       }
-      await executeAttackOnTargetIds(pending, [...selectedTargetIds]);
+      await executeAttackOnTargets(pending, [...selectedTargets]);
     } else {
       await OBR.notification.show(
-        "Press Enter to confirm selected targets, Shift+Click to toggle targets, or Esc to cancel.",
+        "Seçili hedefleri onaylamak için Enter'a bas, Shift+Tık ile Tam/1/2/Kaldır döngüsünü kullan veya Esc ile iptal et.",
         "INFO"
       );
     }
@@ -540,18 +626,20 @@ async function handleAttackTargetClick(
     return;
   }
 
-  await executeAttackOnTargetIds(pending, [check.token.id]);
+  await executeAttackOnTargets(pending, [
+    { tokenId: check.token.id, damageMode: "full" },
+  ]);
 }
 
 async function confirmMultiTargetsIfReady(): Promise<void> {
   await toggleChain;
-  if (isExecutingAttack || selectedTargetIds.length === 0) return;
+  if (isExecutingAttack || selectedTargets.length === 0) return;
   const pending = readPendingAttack();
   if (!pending) {
     await exitTargetingTool();
     return;
   }
-  await executeAttackOnTargetIds(pending, [...selectedTargetIds]);
+  await executeAttackOnTargets(pending, [...selectedTargets]);
 }
 
 async function setupTargetingTool() {
@@ -585,7 +673,7 @@ async function setupTargetingTool() {
     onKeyDown(_context, event) {
       if (event.key === "Escape") {
         void (async () => {
-          await OBR.notification.show("Attack targeting cancelled.", "INFO");
+          await OBR.notification.show("Saldırı hedeflemesi iptal edildi.", "INFO");
           await exitTargetingTool();
         })();
       } else if (event.key === "Enter") {
@@ -611,7 +699,8 @@ OBR.onReady(async () => {
       scheduleOverlaySync();
     } else {
       clearPendingAttack();
-      selectedTargetIds = [];
+      targetingSessionId += 1;
+      selectedTargets = [];
       activeRingIds.clear();
     }
   });
@@ -625,7 +714,7 @@ OBR.onReady(async () => {
     const data = event.data;
     if (isValidPendingAttack(data)) {
       activePendingAttack = data;
-      void clearAllTargetRings();
+      toggleChain = toggleChain.then(() => clearAllTargetRings());
     }
   });
 

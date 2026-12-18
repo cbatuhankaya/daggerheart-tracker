@@ -1,6 +1,11 @@
 import React, { useState } from "react";
 import { AdvantageMode, GmAttackEntry } from "../types";
 import {
+  formatModifierDraft,
+  parseModifierInput,
+  sanitizeModifierDraft,
+} from "../utils/dice";
+import {
   CheckIcon,
   DiceIcon,
   PencilIcon,
@@ -50,7 +55,7 @@ export const GmAttacksCard: React.FC<GmAttacksCardProps> = ({
     setAdding(false);
     setEditingId(entry.id);
     setDraftName(entry.name);
-    setDraftMod(String(entry.hitMod));
+    setDraftMod(formatModifierDraft(entry.hitMod));
     setDraftFormula(entry.formula);
   };
 
@@ -66,13 +71,10 @@ export const GmAttacksCard: React.FC<GmAttacksCardProps> = ({
       setAdding(false);
       return;
     }
-    const parsedMod = parseInt(draftMod.trim(), 10);
     const entry: GmAttackEntry = {
       id: `gma-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: cleanName || "Adversary",
-      hitMod: Number.isNaN(parsedMod)
-        ? 0
-        : Math.max(-99, Math.min(99, parsedMod)),
+      name: cleanName || "Düşman",
+      hitMod: parseModifierInput(draftMod),
       formula: cleanFormula || "1d6",
     };
     onSaveAttacks([...attacks, entry]);
@@ -81,10 +83,7 @@ export const GmAttacksCard: React.FC<GmAttacksCardProps> = ({
 
   const commitEdit = () => {
     if (!editingId) return;
-    const parsedMod = parseInt(draftMod.trim(), 10);
-    const safeMod = Number.isNaN(parsedMod)
-      ? 0
-      : Math.max(-99, Math.min(99, parsedMod));
+    const safeMod = parseModifierInput(draftMod);
     const next = attacks.map((a) =>
       a.id === editingId
         ? {
@@ -132,12 +131,22 @@ export const GmAttacksCard: React.FC<GmAttacksCardProps> = ({
         onKeyDown={(e) => handleDraftKeyDown(e, mode)}
       />
       <input
-        type="number"
+        type="text"
+        inputMode="numeric"
         className="w-input w-mod-input"
-        title="Attack Modifier (+Mod)"
+        title="Saldırı Bonusu (+Mod)"
         placeholder="+0"
         value={draftMod}
-        onChange={(e) => setDraftMod(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          const sanitized = sanitizeModifierDraft(e.target.value);
+          if (sanitized !== null) {
+            setDraftMod(sanitized);
+          }
+        }}
+        onBlur={() =>
+          setDraftMod(formatModifierDraft(parseModifierInput(draftMod)))
+        }
         onKeyDown={(e) => handleDraftKeyDown(e, mode)}
       />
       <input
@@ -242,9 +251,9 @@ export const GmAttacksCard: React.FC<GmAttacksCardProps> = ({
                 <button
                   type="button"
                   className="weapon-attack-btn"
-                  title={`Attack PC on map (1d20 ${formatMod(
+                  title={`Haritada PC hedefle (1d20 ${formatMod(
                     entry.hitMod
-                  )} -> ${entry.formula}) · Shift+Click for multi-target`}
+                  )} -> ${entry.formula}) · Shift+Tık: Tam → 1/2 → Kaldır`}
                   onClick={() => onStartGmAttack(entry)}
                 >
                   <SwordIcon size={12} />

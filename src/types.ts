@@ -8,6 +8,7 @@ export const GM_ATTACKS_METADATA_KEY = `${EXTENSION_ID}/gm-attacks`;
 
 export const ROLL_BROADCAST_CHANNEL = `${EXTENSION_ID}/rolls`;
 export const LOCAL_ROLL_LOG_CHANNEL = `${EXTENSION_ID}/local-roll-log`;
+export const ROLL_TOAST_CHANNEL = `${EXTENSION_ID}/roll-toast-push`;
 export const START_ATTACK_CHANNEL = `${EXTENSION_ID}/start-attack`;
 export const GM_ACTION_CHANNEL = `${EXTENSION_ID}/gm-action`;
 
@@ -21,6 +22,8 @@ export const SELECTED_PC_STORAGE_KEY = `${EXTENSION_ID}/selected-pc`;
 export const LAST_PC_ATTACK_ID_KEY = `${EXTENSION_ID}/last-pc-attack-id`;
 export const LAST_GM_ATTACK_ID_KEY = `${EXTENSION_ID}/last-gm-attack-id`;
 export const LAST_TOAST_STORAGE_KEY = `${EXTENSION_ID}/last-toast`;
+export const TOAST_QUEUE_STORAGE_KEY = `${EXTENSION_ID}/toast-queue`;
+export const ROLL_TOAST_STATE_KEY = `${EXTENSION_ID}/toast-state`;
 
 export const MAX_FEAR = 12;
 
@@ -29,6 +32,7 @@ export type AttackSource = "pc" | "gm";
 export type AdvantageMode = "none" | "adv" | "dis";
 export type DualityOutcome = "critical" | "hope" | "fear";
 export type DamageSeverity = "none" | "minor" | "major" | "severe";
+export type TargetDamageMode = "full" | "half";
 
 export interface ResourcePool {
   current: number;
@@ -136,6 +140,8 @@ export interface AttackTargetResult {
   targetName: string;
   defense: number;
   isHit: boolean;
+  damageMode?: TargetDamageMode;
+  effectiveDamage?: number;
   severity?: DamageSeverity;
   hpLost?: number;
 }
