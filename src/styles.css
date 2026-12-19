@@ -2660,6 +2660,9 @@ input[type="number"] {
   object-fit: contain;
   display: block;
   background: #ffffff;
+  -webkit-user-drag: none;
+  user-select: none;
+  pointer-events: none;
 }
 
 /* Custom Homebrew Card Template */
@@ -4001,6 +4004,50 @@ input[type="number"] {
   align-items: center;
   justify-content: center;
   z-index: 10;
+}
+
+.core-stack-card.is-dragging,
+.loadout-card-slot.is-dragging {
+  opacity: 0.32;
+  cursor: grabbing;
+}
+
+.core-stack-card.is-drag-over,
+.loadout-card-slot.is-drag-over {
+  box-shadow: 0 0 0 2.5px #38bdf8, 0 8px 20px rgba(56, 189, 248, 0.35);
+  transform: translateY(-6px);
+}
+
+.cards-drag-ghost {
+  position: fixed;
+  width: 108px;
+  height: 151px;
+  transform: translate(-50%, -50%) rotate(2.5deg) scale(1.04);
+  border-radius: 8px;
+  pointer-events: none;
+  z-index: 999;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.85), 0 0 0 2px rgba(148, 163, 184, 0.55);
+  transition: box-shadow 0.12s ease, transform 0.12s ease;
+}
+
+.cards-drag-ghost.is-play-ready {
+  transform: translate(-50%, -50%) rotate(0deg) scale(1.1);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.9), 0 0 0 2.5px #facc15, 0 0 24px rgba(250, 204, 21, 0.45);
+}
+
+.cards-drag-ghost-pill {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #facc15;
+  color: #111827;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  padding: 2px 10px;
+  border-radius: 99px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
 }
 
 .card-center-preview-close:hover {

@@ -51,6 +51,19 @@ interface TrackedPcWithDeck {
 
 type DrawerMode = "none" | "vault" | "catalog";
 type CatalogTab = "browse" | "custom";
+type DragZone = "core" | "loadout";
+
+interface PointerDragState {
+  zone: DragZone;
+  cardId: string;
+  x: number;
+  y: number;
+  isPlayZone: boolean;
+  targetCardId: string | null;
+}
+
+const CARDS_BAR_DRAG_HEIGHT = 390;
+const DRAG_THRESHOLD_PX = 6;
 
 function extractPcsWithDecks(items: Item[]): TrackedPcWithDeck[] {
   const result: TrackedPcWithDeck[] = [];
@@ -126,6 +139,19 @@ export const CardsApp: React.FC = () => {
   const lastSetHeightRef = useRef<number>(CARDS_BAR_NORMAL_HEIGHT);
   const previewCloseTimerRef = useRef<number | null>(null);
   const activePreviewCardIdRef = useRef<string | null>(null);
+  const dockRef = useRef<HTMLDivElement | null>(null);
+
+  // Pointer-based drag state (never triggers HTML5 drag so never conflicts with OBR map drop)
+  const [pointerDrag, setPointerDrag] = useState<PointerDragState | null>(null);
+  const pointerDragRef = useRef<PointerDragState | null>(null);
+  const pendingDragRef = useRef<{
+    zone: DragZone;
+    cardId: string;
+    startX: number;
+    startY: number;
+    pointerId: number;
+    captureEl: HTMLElement;
+  } | null>(null);
 
   const cancelPreviewClose = () => {
     if (previewCloseTimerRef.current !== null) {
@@ -135,7 +161,7 @@ export const CardsApp: React.FC = () => {
   };
 
   const openHoverPreview = (card: CatalogCard) => {
-    if (drawer !== "none") return;
+    if (drawer !== "none" || pointerDragRef.current) return;
     cancelPreviewClose();
     if (activePreviewCardIdRef.current === card.id) return;
     activePreviewCardIdRef.current = card.id;
@@ -293,12 +319,14 @@ export const CardsApp: React.FC = () => {
     return map;
   }, [customCards]);
 
-  // Dynamic OBR popover height (rock-steady on hover; grows only when Vault/Catalog drawer opens)
+  // Dynamic OBR popover height (rock-steady on hover; expands for drag-to-play or drawers)
   useEffect(() => {
     const targetHeight = minimized
       ? CARDS_BAR_MINIMIZED_HEIGHT
       : drawer !== "none"
       ? CARDS_BAR_DRAWER_HEIGHT
+      : pointerDrag
+      ? CARDS_BAR_DRAG_HEIGHT
       : CARDS_BAR_NORMAL_HEIGHT;
 
     if (lastSetHeightRef.current === targetHeight) return;
@@ -313,7 +341,7 @@ export const CardsApp: React.FC = () => {
         // Ignore if popover not mounted yet
       }
     })();
-  }, [minimized, drawer]);
+  }, [minimized, drawer, pointerDrag !== null]);
 
   // Auto-clear vault notice after 3.5s
   useEffect(() => {
@@ -518,18 +546,19 @@ export const CardsApp: React.FC = () => {
     }));
   };
 
-  const handleShiftCard = async (
-    zone: "core" | "loadout",
-    cardId: string,
-    dir: -1 | 1
+  const handleReorderWithinZone = async (
+    zone: DragZone,
+    sourceId: string,
+    targetId: string
   ) => {
+    if (sourceId === targetId) return;
     await mutateDeck((cur) => {
       const list = [...cur[zone]];
-      const idx = list.findIndex((c) => c.cardId === cardId);
-      const nextIdx = idx + dir;
-      if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return cur;
-      const [item] = list.splice(idx, 1);
-      list.splice(nextIdx, 0, item);
+      const fromIdx = list.findIndex((c) => c.cardId === sourceId);
+      const toIdx = list.findIndex((c) => c.cardId === targetId);
+      if (fromIdx < 0 || toIdx < 0) return cur;
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
       return { ...cur, [zone]: list };
     });
   };
@@ -549,6 +578,177 @@ export const CardsApp: React.FC = () => {
     };
     await playAndBroadcastCard(payload);
   };
+
+  // Refs for latest deck/cards/actions inside global pointer handlers
+  const dragActionsRef = useRef({
+    deck,
+    cardsById,
+    handlePlayCard,
+    handleReorderWithinZone,
+  });
+  dragActionsRef.current = {
+    deck,
+    cardsById,
+    handlePlayCard,
+    handleReorderWithinZone,
+  };
+
+  const handleCardPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    zone: DragZone,
+    cardId: string
+  ) => {
+    if (e.button !== 0 || drawer !== "none") return;
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest("button")) return;
+
+    pendingDragRef.current = {
+      zone,
+      cardId,
+      startX: e.clientX,
+      startY: e.clientY,
+      pointerId: e.pointerId,
+      captureEl: e.currentTarget,
+    };
+  };
+
+  useEffect(() => {
+    const clearPointerDrag = () => {
+      const pending = pendingDragRef.current;
+      if (pending) {
+        try {
+          if (pending.captureEl.hasPointerCapture(pending.pointerId)) {
+            pending.captureEl.releasePointerCapture(pending.pointerId);
+          }
+        } catch {
+          // Ignore
+        }
+      }
+      pendingDragRef.current = null;
+      pointerDragRef.current = null;
+      setPointerDrag(null);
+    };
+
+    const findTargetCardInZone = (
+      zone: DragZone,
+      clientX: number,
+      draggedId: string
+    ): string | null => {
+      const nodes = document.querySelectorAll<HTMLElement>(
+        `[data-card-zone="${zone}"][data-card-id]`
+      );
+      let bestId: string | null = null;
+      let bestDist = Infinity;
+
+      nodes.forEach((node) => {
+        const id = node.dataset.cardId;
+        if (!id) return;
+        const rect = node.getBoundingClientRect();
+        if (clientX >= rect.left && clientX <= rect.right) {
+          const dist = Math.abs(clientX - (rect.left + rect.width / 2));
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestId = id;
+          }
+        }
+      });
+
+      if (!bestId) {
+        // Fallback: closest slot center horizontally if pointer is over a gap
+        nodes.forEach((node) => {
+          const id = node.dataset.cardId;
+          if (!id) return;
+          const rect = node.getBoundingClientRect();
+          const dist = Math.abs(clientX - (rect.left + rect.width / 2));
+          if (dist < bestDist && dist < rect.width * 0.9) {
+            bestDist = dist;
+            bestId = id;
+          }
+        });
+      }
+
+      return bestId && bestId !== draggedId ? bestId : null;
+    };
+
+    const handleMove = (e: PointerEvent) => {
+      const pending = pendingDragRef.current;
+      if (!pending || e.pointerId !== pending.pointerId) return;
+
+      if (!pointerDragRef.current) {
+        const dist = Math.hypot(
+          e.clientX - pending.startX,
+          e.clientY - pending.startY
+        );
+        if (dist < DRAG_THRESHOLD_PX) return;
+
+        try {
+          pending.captureEl.setPointerCapture(pending.pointerId);
+        } catch {
+          // Ignore if capture unavailable
+        }
+        closeHoverPreviewNow();
+      }
+
+      const dockTop = dockRef.current
+        ? dockRef.current.getBoundingClientRect().top
+        : 0;
+      const isPlayZone = e.clientY < dockTop - 16;
+      const targetCardId = isPlayZone
+        ? null
+        : findTargetCardInZone(pending.zone, e.clientX, pending.cardId);
+
+      const nextState: PointerDragState = {
+        zone: pending.zone,
+        cardId: pending.cardId,
+        x: e.clientX,
+        y: e.clientY,
+        isPlayZone,
+        targetCardId,
+      };
+      pointerDragRef.current = nextState;
+      setPointerDrag(nextState);
+    };
+
+    const handleUp = (e: PointerEvent) => {
+      const pending = pendingDragRef.current;
+      if (!pending || e.pointerId !== pending.pointerId) return;
+
+      const active = pointerDragRef.current;
+      clearPointerDrag();
+
+      if (!active) return;
+
+      const {
+        deck: curDeck,
+        cardsById: curCards,
+        handlePlayCard: playFn,
+        handleReorderWithinZone: reorderFn,
+      } = dragActionsRef.current;
+
+      if (active.isPlayZone) {
+        const card = curCards[active.cardId];
+        const inst = curDeck[active.zone].find(
+          (i) => i.cardId === active.cardId
+        );
+        if (card) {
+          void playFn(card, inst);
+        }
+      } else if (active.targetCardId && active.targetCardId !== active.cardId) {
+        void reorderFn(active.zone, active.cardId, active.targetCardId);
+      }
+    };
+
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", clearPointerDrag);
+    window.addEventListener("blur", clearPointerDrag);
+    return () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", clearPointerDrag);
+      window.removeEventListener("blur", clearPointerDrag);
+    };
+  }, []);
 
   // ==================== HOMEBREW CUSTOM CARD ====================
 
@@ -737,9 +937,22 @@ export const CardsApp: React.FC = () => {
       className="cards-shell"
       onMouseLeave={() => scheduleHoverPreviewClose()}
     >
-      {/* Upper Drawer Area (shown only when Vault or Catalog is open) */}
-      {drawer !== "none" && (
+      {/* Upper stage: Drag-to-Play zone (during pointer drag) or Vault / Catalog Drawer */}
+      {(drawer !== "none" || pointerDrag !== null) && (
         <div className="cards-upper-stage">
+          {pointerDrag && drawer === "none" && (
+            <div
+              className={`cards-play-dropzone ${
+                pointerDrag.isPlayZone ? "is-over" : ""
+              }`}
+            >
+              <span>
+                {pointerDrag.isPlayZone
+                  ? "Release to Play Card for everyone"
+                  : "Drag upward to center to Play Card"}
+              </span>
+            </div>
+          )}
           {/* ==================== VAULT DRAWER ==================== */}
           {drawer === "vault" && (
             <div className="cards-drawer">
@@ -1395,7 +1608,7 @@ export const CardsApp: React.FC = () => {
       )}
 
       {/* ==================== BOTTOM HAND BAR ==================== */}
-      <div className="cards-bar-dock">
+      <div ref={dockRef} className="cards-bar-dock">
         {/* Slim top header strip inside dock */}
         <div className="cards-bar-header">
           <div className="cards-bar-header-left">
@@ -1465,7 +1678,9 @@ export const CardsApp: React.FC = () => {
           </div>
 
           <div className="cards-bar-header-right">
-            <span className="cards-bar-hint">Hover any card to read</span>
+            <span className="cards-bar-hint">
+              Hover to read · Drag to reorder or pull up to play
+            </span>
             <button
               type="button"
               className="cards-hdr-btn"
@@ -1524,11 +1739,26 @@ export const CardsApp: React.FC = () => {
                     );
                     const leftOffset = idx * maxShift;
 
+                    const isBeingDragged =
+                      pointerDrag?.zone === "core" &&
+                      pointerDrag.cardId === inst.cardId;
+                    const isDropTarget =
+                      pointerDrag?.zone === "core" &&
+                      pointerDrag.targetCardId === inst.cardId;
+
                     return (
                       <div
                         key={inst.cardId}
-                        className="core-stack-card"
+                        data-card-zone="core"
+                        data-card-id={inst.cardId}
+                        className={`core-stack-card ${
+                          isBeingDragged ? "is-dragging" : ""
+                        } ${isDropTarget ? "is-drag-over" : ""}`}
                         style={{ left: `${leftOffset}px`, zIndex: idx + 1 }}
+                        onDragStart={(e) => e.preventDefault()}
+                        onPointerDown={(e) =>
+                          handleCardPointerDown(e, "core", inst.cardId)
+                        }
                         onMouseEnter={() => openHoverPreview(card)}
                         onMouseLeave={() => scheduleHoverPreviewClose(card.id)}
                       >
@@ -1560,18 +1790,6 @@ export const CardsApp: React.FC = () => {
                         )}
 
                         <div className="card-hover-toolbar">
-                          {idx > 0 && (
-                            <button
-                              type="button"
-                              className="card-mini-btn"
-                              title="Move left"
-                              onClick={() =>
-                                void handleShiftCard("core", inst.cardId, -1)
-                              }
-                            >
-                              ‹
-                            </button>
-                          )}
                           <button
                             type="button"
                             className="card-mini-btn play"
@@ -1598,18 +1816,6 @@ export const CardsApp: React.FC = () => {
                           >
                             ●
                           </button>
-                          {idx < total - 1 && (
-                            <button
-                              type="button"
-                              className="card-mini-btn"
-                              title="Move right"
-                              onClick={() =>
-                                void handleShiftCard("core", inst.cardId, 1)
-                              }
-                            >
-                              ›
-                            </button>
-                          )}
                           <button
                             type="button"
                             className="card-mini-btn del"
@@ -1662,12 +1868,25 @@ export const CardsApp: React.FC = () => {
                 }
 
                 const showTok = isTokenCounterVisible(card, inst);
-                const loadoutCount = deck.loadout.length;
+                const isBeingDragged =
+                  pointerDrag?.zone === "loadout" &&
+                  pointerDrag.cardId === inst.cardId;
+                const isDropTarget =
+                  pointerDrag?.zone === "loadout" &&
+                  pointerDrag.targetCardId === inst.cardId;
 
                 return (
                   <div
                     key={inst.cardId}
-                    className="loadout-card-slot"
+                    data-card-zone="loadout"
+                    data-card-id={inst.cardId}
+                    className={`loadout-card-slot ${
+                      isBeingDragged ? "is-dragging" : ""
+                    } ${isDropTarget ? "is-drag-over" : ""}`}
+                    onDragStart={(e) => e.preventDefault()}
+                    onPointerDown={(e) =>
+                      handleCardPointerDown(e, "loadout", inst.cardId)
+                    }
                     onMouseEnter={() => openHoverPreview(card)}
                     onMouseLeave={() => scheduleHoverPreviewClose(card.id)}
                   >
@@ -1699,18 +1918,6 @@ export const CardsApp: React.FC = () => {
                     )}
 
                     <div className="card-hover-toolbar">
-                      {slotIdx > 0 && (
-                        <button
-                          type="button"
-                          className="card-mini-btn"
-                          title="Move left"
-                          onClick={() =>
-                            void handleShiftCard("loadout", inst.cardId, -1)
-                          }
-                        >
-                          ‹
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="card-mini-btn play"
@@ -1743,18 +1950,6 @@ export const CardsApp: React.FC = () => {
                       >
                         ●
                       </button>
-                      {slotIdx < loadoutCount - 1 && (
-                        <button
-                          type="button"
-                          className="card-mini-btn"
-                          title="Move right"
-                          onClick={() =>
-                            void handleShiftCard("loadout", inst.cardId, 1)
-                          }
-                        >
-                          ›
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="card-mini-btn del"
@@ -1788,6 +1983,24 @@ export const CardsApp: React.FC = () => {
           </aside>
         </div>
       </div>
+
+      {/* Floating custom pointer-drag ghost card */}
+      {pointerDrag && cardsById[pointerDrag.cardId] && (
+        <div
+          className={`cards-drag-ghost ${
+            pointerDrag.isPlayZone ? "is-play-ready" : ""
+          }`}
+          style={{
+            left: `${Math.max(54, Math.min(window.innerWidth - 54, pointerDrag.x))}px`,
+            top: `${Math.max(76, Math.min(window.innerHeight - 60, pointerDrag.y))}px`,
+          }}
+        >
+          <CardVisual card={cardsById[pointerDrag.cardId]} lazy={false} />
+          {pointerDrag.isPlayZone && (
+            <span className="cards-drag-ghost-pill">PLAY</span>
+          )}
+        </div>
+      )}
     </div>
   );
 };
