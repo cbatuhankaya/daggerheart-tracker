@@ -116,6 +116,12 @@ input[type="number"] {
   color: var(--hope);
 }
 
+.pill-action-btn.active-3d {
+  border-color: #a855f7;
+  color: #e9d5ff;
+  background: rgba(168, 85, 247, 0.2);
+}
+
 .inline-subbar {
   display: flex;
   align-items: center;
@@ -999,17 +1005,134 @@ input[type="number"] {
 }
 
 .roll-history-list {
-  max-height: 120px;
+  max-height: 220px;
   overflow-y: auto;
   border-top: 1px solid var(--border);
-  padding: 4px 8px 6px;
+  padding: 6px 8px 8px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .roll-history-item {
-  opacity: 0.82;
+  opacity: 0.96;
+}
+
+.roll-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 7px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.roll-detail-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.roll-detail-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.log-chip {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: #e5e7eb;
+  border: 1px solid #334155;
+}
+
+.log-chip-hope {
+  border-color: #facc15;
+  color: #fef08a;
+}
+
+.log-chip-fear {
+  border-color: #c084fc;
+  color: #e9d5ff;
+}
+
+.log-chip-adv {
+  border-color: #22c55e;
+  color: #86efac;
+}
+
+.log-chip-dis {
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+
+.log-chip-d20 {
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+
+.log-auto-badge {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.log-auto-badge.auto-hope {
+  background: rgba(250, 204, 21, 0.18);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.log-auto-badge.auto-fear {
+  background: rgba(192, 132, 252, 0.18);
+  color: #e9d5ff;
+  border: 1px solid rgba(192, 132, 252, 0.45);
+}
+
+.roll-detail-dmg {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 10.5px;
+}
+
+.log-dmg-total {
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.roll-detail-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+  border-top: 1px dashed #242b3a;
+}
+
+.roll-detail-target-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+}
+
+.roll-detail-target-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  color: #e5e7eb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .roll-line {
@@ -1927,4 +2050,427 @@ input[type="number"] {
   border: 1px solid rgba(56, 189, 248, 0.5);
   letter-spacing: 0.2px;
   flex-shrink: 0;
+}
+
+/* ==================== 3D DICE TRAY POPOVER ==================== */
+.dice-tray-html,
+.dice-tray-body {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.dice-tray-body #root {
+  background: transparent !important;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+
+.dice-tray-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  background: #11141d;
+  border: 1.5px solid #2b3244;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+}
+
+.dice-sidebar {
+  width: 72px;
+  flex-shrink: 0;
+  background: #141824;
+  border-right: 1px solid #262d3f;
+  padding: 6px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+}
+
+.dice-sidebar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.dice-sidebar::-webkit-scrollbar-thumb {
+  background: #2f374a;
+  border-radius: 4px;
+}
+
+.dice-sidebar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+}
+
+.dice-sidebar-divider {
+  height: 1px;
+  background: #262d3f;
+  margin: 2px 2px;
+  flex-shrink: 0;
+}
+
+.dice-preset-btn {
+  width: 100%;
+  padding: 4px 3px;
+  border-radius: 6px;
+  border: 1px solid #2f384d;
+  background: #1b2131;
+  color: #f3f4f6;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+}
+
+.dice-preset-btn:hover {
+  border-color: #60a5fa;
+  background: #232b40;
+}
+
+.dice-preset-btn:active {
+  transform: scale(0.95);
+}
+
+.dice-preset-btn.is-duality {
+  padding: 6px 3px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.2px;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(250, 204, 21, 0.2));
+  border-color: rgba(192, 132, 252, 0.65);
+  color: #fef08a;
+}
+
+.dice-preset-btn.is-duality:hover {
+  border-color: #facc15;
+  filter: brightness(1.12);
+}
+
+.dice-preset-formula {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dice-preset-sub {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dice-picker-list {
+  gap: 5px;
+}
+
+.dice-pick-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  padding: 4px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+}
+
+.dice-pick-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: #364158;
+}
+
+.dice-pick-btn:active {
+  transform: scale(0.92);
+}
+
+.dice-pick-btn.has-count {
+  background: rgba(168, 85, 247, 0.16);
+  border-color: rgba(192, 132, 252, 0.55);
+}
+
+.dice-pick-img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+}
+
+.dice-role-tag {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  font-size: 8.5px;
+  font-weight: 900;
+  padding: 0 3px;
+  border-radius: 3px;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.dice-role-tag.tag-hope {
+  background: rgba(250, 204, 21, 0.9);
+  color: #111827;
+}
+
+.dice-role-tag.tag-fear {
+  background: rgba(168, 85, 247, 0.95);
+  color: #ffffff;
+}
+
+.dice-count-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: #c084fc;
+  color: #0f1117;
+  font-size: 10px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.dice-canvas-wrap {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  background: #141216;
+  overflow: hidden;
+}
+
+.dice-canvas-wrap canvas {
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.dice-loading {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dice-tray-top-bar {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.dice-tray-stage-pill {
+  max-width: 158px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: rgba(15, 18, 28, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #f3f4f6;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  backdrop-filter: blur(4px);
+}
+
+.dice-tray-result-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 162px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(15, 18, 28, 0.9);
+  border: 1.5px solid #475569;
+  color: #ffffff;
+  backdrop-filter: blur(4px);
+}
+
+.dice-tray-result-pill.tone-hope {
+  border-color: #60a5fa;
+}
+
+.dice-tray-result-pill.tone-fear {
+  border-color: #a855f7;
+}
+
+.dice-tray-result-pill.tone-critical {
+  border-color: #facc15;
+}
+
+.dice-tray-result-pill.tone-weapon {
+  border-color: #f97316;
+}
+
+.dice-tray-result-pill.tone-miss {
+  border-color: #64748b;
+}
+
+.dice-result-num {
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.dice-result-sub {
+  font-size: 10px;
+  font-weight: 800;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dice-tray-top-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: all;
+}
+
+.dice-tray-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 18, 28, 0.78);
+  color: #e5e7eb;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.dice-tray-icon-btn:hover {
+  background: rgba(30, 36, 52, 0.95);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.dice-roll-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.22);
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+}
+
+.dice-roll-overlay:focus {
+  outline: none;
+}
+
+.dice-roll-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  width: 36px;
+  border-radius: 20px;
+  background: #c084fc;
+  color: #0f1117;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(168, 85, 247, 0.45);
+  transition: width 0.18s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.dice-roll-pill-text {
+  display: none;
+}
+
+.dice-roll-pill-arrow {
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.dice-roll-overlay:hover .dice-roll-pill,
+.dice-roll-overlay.is-pressing .dice-roll-pill {
+  width: 96px;
+  background: #d8b4fe;
+}
+
+.dice-roll-overlay:hover .dice-roll-pill-text,
+.dice-roll-overlay.is-pressing .dice-roll-pill-text {
+  display: inline;
+}
+
+.dice-roll-overlay.is-pressing .dice-roll-pill {
+  animation: diceJiggle 0.26s infinite;
+  background: #a855f7;
+  color: #ffffff;
+}
+
+@keyframes diceJiggle {
+  0% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate(2px, 1px) rotate(2deg);
+  }
+  50% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  75% {
+    transform: translate(-2px, 1px) rotate(-2deg);
+  }
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+}
+
+.dice-tray-empty-hint {
+  position: absolute;
+  bottom: 14px;
+  left: 12px;
+  right: 12px;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: rgba(203, 213, 225, 0.55);
+  pointer-events: none;
 }

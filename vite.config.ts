@@ -4,6 +4,7 @@ import { resolve } from "path";
 
 export default defineConfig({
   plugins: [react()],
+  assetsInclude: ["**/*.glb", "**/*.hdr"],
   server: {
     port: 5173,
     cors: true,
@@ -15,6 +16,7 @@ export default defineConfig({
         background: resolve(__dirname, "background.html"),
         embed: resolve(__dirname, "embed.html"),
         rollToast: resolve(__dirname, "roll-toast.html"),
+        diceTray: resolve(__dirname, "dice-tray.html"),
       },
     },
   },

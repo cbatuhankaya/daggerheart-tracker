@@ -10,10 +10,13 @@ export const ROLL_BROADCAST_CHANNEL = `${EXTENSION_ID}/rolls`;
 export const LOCAL_ROLL_LOG_CHANNEL = `${EXTENSION_ID}/local-roll-log`;
 export const ROLL_TOAST_CHANNEL = `${EXTENSION_ID}/roll-toast-push`;
 export const ROLL_TOAST_ACK_CHANNEL = `${EXTENSION_ID}/roll-toast-ack`;
+export const DICE_TRAY_STAGE_CHANNEL = `${EXTENSION_ID}/dice-tray-stage`;
+export const DICE_TRAY_ACK_CHANNEL = `${EXTENSION_ID}/dice-tray-ack`;
 export const START_ATTACK_CHANNEL = `${EXTENSION_ID}/start-attack`;
 export const GM_ACTION_CHANNEL = `${EXTENSION_ID}/gm-action`;
 
 export const ROLL_POPOVER_ID = `${EXTENSION_ID}/roll-toast`;
+export const DICE_TRAY_POPOVER_ID = `${EXTENSION_ID}/dice-tray`;
 export const TARGET_TOOL_ID = `${EXTENSION_ID}/target-tool`;
 export const TARGET_MODE_ID = `${EXTENSION_ID}/target-mode`;
 
@@ -25,6 +28,9 @@ export const LAST_GM_ATTACK_ID_KEY = `${EXTENSION_ID}/last-gm-attack-id`;
 export const LAST_TOAST_STORAGE_KEY = `${EXTENSION_ID}/last-toast`;
 export const TOAST_QUEUE_STORAGE_KEY = `${EXTENSION_ID}/toast-queue`;
 export const ROLL_TOAST_STATE_KEY = `${EXTENSION_ID}/toast-state`;
+export const DICE_3D_ENABLED_KEY = `${EXTENSION_ID}/dice-3d-enabled`;
+export const DICE_TRAY_STATE_KEY = `${EXTENSION_ID}/dice-tray-state`;
+export const DICE_TRAY_PENDING_KEY = `${EXTENSION_ID}/dice-tray-pending`;
 
 export const MAX_FEAR = 12;
 
@@ -205,6 +211,93 @@ export interface GameActionPayload {
   pcHope?: { tokenId: string; delta: number };
   dmFear?: { delta: number };
 }
+
+export type Dice3DStyle = "IRON" | "GALAXY" | "SUNRISE" | "SUNSET";
+export type Dice3DType = "D4" | "D6" | "D8" | "D10" | "D12" | "D20" | "D100";
+export type StagedDieRole =
+  | "hope"
+  | "fear"
+  | "adv"
+  | "dis"
+  | "d20"
+  | "damage"
+  | "generic";
+
+export interface StagedDieSpec {
+  id: string;
+  type: Dice3DType;
+  style: Dice3DStyle;
+  role: StagedDieRole;
+  termIndex?: number;
+  isTensDie?: boolean;
+  pairId?: string;
+}
+
+export interface StagedFormulaTerm {
+  sign: 1 | -1;
+  kind: "dice" | "flat";
+  label: string;
+  count?: number;
+  sides?: number;
+  value?: number;
+}
+
+export interface DiceTrayAttackTargetSpec {
+  tokenId: string;
+  name: string;
+  defense: number;
+  thresholds: DamageThresholds;
+  damageMode: TargetDamageMode;
+}
+
+export type DiceTrayRollRequest =
+  | {
+      requestId: string;
+      kind: "duality";
+      title: string;
+      rollerName: string;
+      rollerColor: string;
+      characterTokenId?: string;
+      characterName?: string;
+      modifier: number;
+      advantageMode: AdvantageMode;
+      isSecret: boolean;
+      dice: StagedDieSpec[];
+      createdAt: number;
+    }
+  | {
+      requestId: string;
+      kind: "weapon";
+      title: string;
+      rollerName: string;
+      rollerColor: string;
+      characterName: string;
+      weaponName: string;
+      formula: string;
+      terms: StagedFormulaTerm[];
+      isSecret: boolean;
+      dice: StagedDieSpec[];
+      createdAt: number;
+    }
+  | {
+      requestId: string;
+      kind: "attack";
+      attackSource: AttackSource;
+      title: string;
+      rollerName: string;
+      rollerColor: string;
+      attackerTokenId?: string;
+      attackerName: string;
+      weaponName: string;
+      hitMod: number;
+      advantageMode: AdvantageMode;
+      damageFormula: string;
+      damageTerms: StagedFormulaTerm[];
+      targets: DiceTrayAttackTargetSpec[];
+      isSecret: boolean;
+      dice: StagedDieSpec[];
+      createdAt: number;
+    };
 
 export function clampPool(pool: ResourcePool): ResourcePool {
   const max = Math.max(0, Math.min(999, Math.round(pool.max)));

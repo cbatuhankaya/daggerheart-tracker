@@ -3,6 +3,8 @@ import OBR, { isImage, Item } from "@owlbear-rodeo/sdk";
 import {
   AdvantageMode,
   DaggerheartStats,
+  DICE_3D_ENABLED_KEY,
+  DiceTrayRollRequest,
   FearState,
   GameActionPayload,
   GmAttackEntry,
@@ -16,6 +18,7 @@ import {
   ROLL_BROADCAST_CHANNEL,
   RollPayload,
   SELECTED_PC_STORAGE_KEY,
+  StagedDieSpec,
   START_ATTACK_CHANNEL,
   STATS_METADATA_KEY,
   TARGET_MODE_ID,
@@ -40,14 +43,23 @@ import {
   updateCharacterStats,
 } from "./utils/obrHelpers";
 import {
+  buildStagedDiceForTerms,
   createDualityRoll,
   createWeaponRoll,
   formatModifierDraft,
   makeId,
+  parseFormulaToStagedTerms,
   parseModifierInput,
   rollFormula,
   sanitizeModifierDraft,
 } from "./utils/dice";
+import {
+  closeDiceTrayPopover,
+  is3dDiceEnabled,
+  openDiceTrayPopover,
+  set3dDiceEnabled,
+  stageRollInDiceTray,
+} from "./utils/diceTray";
 import { showRollToastPopover } from "./utils/rollToast";
 import { CharacterCard } from "./components/CharacterCard";
 import { FearCard } from "./components/FearCard";
@@ -163,6 +175,8 @@ export const App: React.FC = () => {
   const [advMode, setAdvMode] = useState<AdvantageMode>("none");
   const [gmAdvMode, setGmAdvMode] = useState<AdvantageMode>("none");
   const [secretRoll, setSecretRoll] = useState(false);
+  const [dice3dEnabled, setDice3dEnabledState] =
+    useState<boolean>(is3dDiceEnabled);
   const [rollLog, setRollLog] = useState<RollPayload[]>(loadStoredRollLog);
   const [showFullLog, setShowFullLog] = useState(false);
 
@@ -198,10 +212,18 @@ export const App: React.FC = () => {
       }
     };
 
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === DICE_3D_ENABLED_KEY) {
+        setDice3dEnabledState(is3dDiceEnabled());
+      }
+    };
+
     window.addEventListener("focus", syncExecutedAttacks);
+    window.addEventListener("storage", handleStorage);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.removeEventListener("focus", syncExecutedAttacks);
+      window.removeEventListener("storage", handleStorage);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
@@ -296,6 +318,8 @@ export const App: React.FC = () => {
               lastGmAttackIdRef.current = payload.id;
               setGmAdvMode("none");
             }
+          } else if (payload.kind === "duality") {
+            setAdvMode("none");
           }
         }
       );
@@ -692,11 +716,53 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleToggle3dDice = async () => {
+    const next = !dice3dEnabled;
+    setDice3dEnabledState(next);
+    set3dDiceEnabled(next);
+    if (next) {
+      await openDiceTrayPopover();
+    } else {
+      await closeDiceTrayPopover();
+    }
+  };
+
   const handleRollWeapon = async (
     character: TrackedCharacter,
     weapon: WeaponEntry
   ) => {
     const isSecret = isGM && (secretRoll || character.stats.hiddenInPanel);
+
+    if (dice3dEnabled) {
+      const terms = parseFormulaToStagedTerms(weapon.formula);
+      if (!terms) {
+        await OBR.notification.show(
+          `Invalid dice formula: "${weapon.formula}" (e.g. 1d8+2)`,
+          "WARNING"
+        );
+        return;
+      }
+      const stagedDice = buildStagedDiceForTerms(terms, "damage", "SUNSET");
+      if (stagedDice.length > 0) {
+        const req: DiceTrayRollRequest = {
+          requestId: makeId(),
+          kind: "weapon",
+          title: `${character.stats.name} · ${weapon.name || "Attack"} (${weapon.formula})`,
+          rollerName: playerName,
+          rollerColor: playerColor,
+          characterName: character.stats.name,
+          weaponName: weapon.name || "Attack",
+          formula: weapon.formula.trim(),
+          terms,
+          isSecret,
+          dice: stagedDice,
+          createdAt: Date.now(),
+        };
+        await stageRollInDiceTray(req);
+        return;
+      }
+    }
+
     const payload = createWeaponRoll({
       rollerName: playerName,
       rollerColor: playerColor,
@@ -719,6 +785,37 @@ export const App: React.FC = () => {
 
   const handleRollGmDamage = async (attack: GmAttackEntry) => {
     if (!isGM) return;
+
+    if (dice3dEnabled) {
+      const terms = parseFormulaToStagedTerms(attack.formula);
+      if (!terms) {
+        await OBR.notification.show(
+          `Invalid dice formula: "${attack.formula}" (e.g. 1d8+1)`,
+          "WARNING"
+        );
+        return;
+      }
+      const stagedDice = buildStagedDiceForTerms(terms, "damage", "SUNSET");
+      if (stagedDice.length > 0) {
+        const req: DiceTrayRollRequest = {
+          requestId: makeId(),
+          kind: "weapon",
+          title: `${attack.name} · ${attack.formula}`,
+          rollerName: playerName,
+          rollerColor: playerColor,
+          characterName: attack.name,
+          weaponName: "GM Attack",
+          formula: attack.formula.trim(),
+          terms,
+          isSecret: secretRoll,
+          dice: stagedDice,
+          createdAt: Date.now(),
+        };
+        await stageRollInDiceTray(req);
+        return;
+      }
+    }
+
     const payload = createWeaponRoll({
       rollerName: playerName,
       rollerColor: playerColor,
@@ -816,6 +913,43 @@ export const App: React.FC = () => {
     const currentAdv = advMode;
     const parsedMod = parseModifierInput(dualityModDraft);
     setDualityModDraft(formatModifierDraft(parsedMod));
+
+    if (dice3dEnabled) {
+      const dice: StagedDieSpec[] = [
+        { id: makeId(), type: "D12", style: "IRON", role: "hope" },
+        { id: makeId(), type: "D12", style: "GALAXY", role: "fear" },
+      ];
+      if (currentAdv === "adv") {
+        dice.push({ id: makeId(), type: "D6", style: "SUNRISE", role: "adv" });
+      } else if (currentAdv === "dis") {
+        dice.push({ id: makeId(), type: "D6", style: "SUNSET", role: "dis" });
+      }
+
+      const modStr =
+        parsedMod !== 0
+          ? ` ${parsedMod > 0 ? `+${parsedMod}` : parsedMod}`
+          : "";
+      const advStr =
+        currentAdv === "adv" ? " +d6" : currentAdv === "dis" ? " -d6" : "";
+      const who = activePcForDuality?.stats.name || playerName;
+
+      const req: DiceTrayRollRequest = {
+        requestId: makeId(),
+        kind: "duality",
+        title: `${who} · Duality${advStr}${modStr}`,
+        rollerName: playerName,
+        rollerColor: playerColor,
+        characterTokenId: activePcForDuality?.tokenId,
+        characterName: activePcForDuality?.stats.name,
+        modifier: parsedMod,
+        advantageMode: currentAdv,
+        isSecret,
+        dice,
+        createdAt: Date.now(),
+      };
+      await stageRollInDiceTray(req);
+      return;
+    }
 
     // One-shot Advantage/Disadvantage automatically resets on any PC Duality roll
     if (currentAdv !== "none") {
@@ -916,6 +1050,23 @@ export const App: React.FC = () => {
           >
             <DiceIcon size={13} />
             <span>Duality</span>
+          </button>
+
+          <button
+            type="button"
+            className={`pill-action-btn ${dice3dEnabled ? "active-3d" : ""}`}
+            title="3D Dice Tray (Click: ON/OFF · Right-click: Open Tray)"
+            onClick={() => void handleToggle3dDice()}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              if (!dice3dEnabled) {
+                setDice3dEnabledState(true);
+                set3dDiceEnabled(true);
+              }
+              void openDiceTrayPopover();
+            }}
+          >
+            <span>3D</span>
           </button>
 
           {isGM && (
@@ -1246,7 +1397,7 @@ export const App: React.FC = () => {
             type="button"
             className="roll-latest-bar"
             onClick={() => setShowFullLog((v) => !v)}
-            title="Toggle Roll History"
+            title="Toggle Detailed Roll History"
           >
             <RollLine roll={latestRoll} />
             <span className="log-count">
@@ -1254,11 +1405,11 @@ export const App: React.FC = () => {
             </span>
           </button>
 
-          {showFullLog && rollLog.length > 1 && (
+          {showFullLog && (
             <div className="roll-history-list">
-              {rollLog.slice(1).map((r) => (
+              {rollLog.map((r) => (
                 <div key={r.id} className="roll-history-item">
-                  <RollLine roll={r} />
+                  <RollDetailCard roll={r} />
                 </div>
               ))}
             </div>
@@ -1310,6 +1461,16 @@ const RollLine: React.FC<{ roll: RollPayload }> = ({ roll }) => {
         <span className={`roll-total ${totalOutcomeClass}`}>
           {roll.attackTotal}
         </span>
+        {roll.attackSource === "pc" &&
+          typeof roll.hopeDie === "number" &&
+          typeof roll.fearDie === "number" && (
+            <span className="roll-detail">
+              H:{roll.hopeDie} F:{roll.fearDie}
+            </span>
+          )}
+        {roll.attackSource === "gm" && typeof roll.d20Chosen === "number" && (
+          <span className="roll-detail">d20:{roll.d20Chosen}</span>
+        )}
         {isMulti ? (
           roll.anyHit ? (
             <span className="roll-hit-tag">
@@ -1358,6 +1519,238 @@ const RollLine: React.FC<{ roll: RollPayload }> = ({ roll }) => {
           ? ` ${roll.modifier > 0 ? "+" : ""}${roll.modifier}`
           : ""}
       </span>
+    </div>
+  );
+};
+
+const RollDetailCard: React.FC<{ roll: RollPayload }> = ({ roll }) => {
+  if (roll.kind === "weapon") {
+    const detail = roll.terms
+      .map((t, i) => {
+        const s = i === 0 ? (t.sign < 0 ? "-" : "") : t.sign < 0 ? " - " : " + ";
+        return t.rolls ? `${s}[${t.rolls.join(",")}]` : `${s}${t.subtotal}`;
+      })
+      .join("");
+    return (
+      <div className="roll-detail-card">
+        <div className="roll-detail-top">
+          {roll.isSecret && <span className="roll-gm-badge">GM</span>}
+          <span className="roll-who">{roll.characterName}</span>
+          <span className="roll-label">· {roll.weaponName}</span>
+          <span className="roll-total">{roll.total}</span>
+        </div>
+        <div className="roll-detail-chips">
+          <span className="log-chip">{roll.formula}</span>
+          <span className="roll-detail">{detail}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (roll.kind === "duality") {
+    return (
+      <div className="roll-detail-card">
+        <div className="roll-detail-top">
+          {roll.isSecret && <span className="roll-gm-badge">GM</span>}
+          <span className="roll-who">
+            {roll.characterName || roll.rollerName}
+          </span>
+          <span className="roll-label">· Duality</span>
+          <span className={`roll-total outcome-${roll.outcome}`}>
+            {roll.total}
+          </span>
+          <span className={`roll-outcome outcome-${roll.outcome}`}>
+            {roll.outcome === "critical"
+              ? "CRIT!"
+              : roll.outcome === "hope"
+              ? "WITH HOPE"
+              : "WITH FEAR"}
+          </span>
+          {roll.hopeAdded && (
+            <span className="log-auto-badge auto-hope">+1 HOPE</span>
+          )}
+          {roll.fearAdded && (
+            <span className="log-auto-badge auto-fear">+1 FEAR</span>
+          )}
+        </div>
+        <div className="roll-detail-chips">
+          <span className="log-chip log-chip-hope">H: {roll.hopeDie}</span>
+          <span className="log-chip log-chip-fear">F: {roll.fearDie}</span>
+          {roll.advantageDie && (
+            <span
+              className={`log-chip ${
+                roll.advantageDie.mode === "adv"
+                  ? "log-chip-adv"
+                  : "log-chip-dis"
+              }`}
+            >
+              {roll.advantageDie.mode === "adv" ? "+" : "-"}
+              {roll.advantageDie.value} (d6)
+            </span>
+          )}
+          {roll.modifier !== 0 && (
+            <span className="log-chip">
+              {roll.modifier > 0 ? `+${roll.modifier}` : roll.modifier}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const isMulti = roll.targets.length > 1;
+  const hitCount = roll.targets.filter((t) => t.isHit).length;
+  const single = roll.targets[0];
+  const defLabel = roll.attackSource === "gm" ? "EVA" : "DIF";
+  const totalOutcomeClass =
+    roll.attackSource === "gm"
+      ? roll.isCritical
+        ? "outcome-critical"
+        : ""
+      : `outcome-${roll.outcome ?? "hope"}`;
+
+  const dmgBreakdown = (roll.damageTerms ?? [])
+    .map((t, idx) => {
+      const s = idx === 0 ? (t.sign < 0 ? "-" : "") : t.sign < 0 ? " - " : " + ";
+      return t.rolls ? `${s}[${t.rolls.join(",")}]` : `${s}${t.subtotal}`;
+    })
+    .join("");
+
+  return (
+    <div className="roll-detail-card">
+      <div className="roll-detail-top">
+        {roll.isSecret && <span className="roll-gm-badge">GM</span>}
+        <span className="roll-who">
+          {isMulti
+            ? `${roll.attackerName} → ${roll.targets.length} Targets`
+            : `${roll.attackerName} → ${single?.targetName ?? "Target"}`}
+        </span>
+        <span className="roll-label">· {roll.weaponName}</span>
+        <span className={`roll-total ${totalOutcomeClass}`}>
+          {roll.attackTotal}
+        </span>
+        {isMulti ? (
+          roll.anyHit ? (
+            <span className="roll-hit-tag">
+              {roll.isCritical ? "CRIT " : ""}
+              {hitCount}/{roll.targets.length} HIT
+            </span>
+          ) : (
+            <span className="roll-miss-tag">ALL MISS</span>
+          )
+        ) : roll.anyHit ? (
+          <span className="roll-hit-tag">
+            {roll.isCritical ? "CRIT HIT" : "HIT"}
+          </span>
+        ) : (
+          <span className="roll-miss-tag">MISS</span>
+        )}
+        {roll.hopeAdded && (
+          <span className="log-auto-badge auto-hope">+1 HOPE</span>
+        )}
+        {roll.fearAdded && (
+          <span className="log-auto-badge auto-fear">+1 FEAR</span>
+        )}
+      </div>
+
+      <div className="roll-detail-chips">
+        {roll.attackSource === "pc" ? (
+          <>
+            {typeof roll.hopeDie === "number" && (
+              <span className="log-chip log-chip-hope">H: {roll.hopeDie}</span>
+            )}
+            {typeof roll.fearDie === "number" && (
+              <span className="log-chip log-chip-fear">F: {roll.fearDie}</span>
+            )}
+            {roll.advantageDie && (
+              <span
+                className={`log-chip ${
+                  roll.advantageDie.mode === "adv"
+                    ? "log-chip-adv"
+                    : "log-chip-dis"
+                }`}
+              >
+                {roll.advantageDie.mode === "adv" ? "+" : "-"}
+                {roll.advantageDie.value} (d6)
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="log-chip log-chip-d20">
+            {roll.gmAdvantageMode &&
+            roll.gmAdvantageMode !== "none" &&
+            (roll.d20Rolls?.length ?? 0) === 2
+              ? `${roll.gmAdvantageMode.toUpperCase()}: ${roll.d20Chosen} (${roll.d20Rolls![0]}, ${roll.d20Rolls![1]})`
+              : `d20: ${roll.d20Chosen ?? roll.d20Rolls?.[0] ?? 0}`}
+          </span>
+        )}
+        {roll.hitMod !== 0 && (
+          <span className="log-chip">
+            {roll.hitMod > 0 ? `+${roll.hitMod}` : roll.hitMod}
+          </span>
+        )}
+        {!isMulti && single && (
+          <span className="roll-detail">
+            vs {defLabel} {single.defense}
+          </span>
+        )}
+      </div>
+
+      {roll.anyHit && (
+        <div className="roll-detail-dmg">
+          <span className="log-dmg-total">{roll.damageTotal} DMG</span>
+          {dmgBreakdown && <span className="roll-detail">{dmgBreakdown}</span>}
+          {(roll.critBonusDamage ?? 0) > 0 && (
+            <span className="toast-crit-bonus">
+              + Crit {roll.critBonusDamage}
+            </span>
+          )}
+          {!isMulti && single?.isHit && (
+            <>
+              {single.damageMode === "half" && (
+                <span className="toast-half-badge">
+                  1/2 ·{" "}
+                  {single.effectiveDamage ??
+                    Math.ceil((roll.damageTotal ?? 0) / 2)}
+                </span>
+              )}
+              <span className={`toast-sev-badge sev-${single.severity}`}>
+                {single.severity?.toUpperCase()} · −{single.hpLost} HP
+              </span>
+            </>
+          )}
+        </div>
+      )}
+
+      {isMulti && (
+        <div className="roll-detail-targets">
+          {roll.targets.map((t) => (
+            <div key={t.tokenId} className="roll-detail-target-row">
+              <span className="roll-detail-target-name">{t.targetName}</span>
+              {t.damageMode === "half" && (
+                <span className="toast-half-badge">
+                  {t.isHit
+                    ? `1/2 · ${
+                        t.effectiveDamage ??
+                        Math.ceil((roll.damageTotal ?? 0) / 2)
+                      }`
+                    : "1/2"}
+                </span>
+              )}
+              <span className="roll-detail">
+                {defLabel} {t.defense}
+              </span>
+              {t.isHit ? (
+                <span className={`toast-sev-badge sev-${t.severity}`}>
+                  {t.severity?.toUpperCase()} · −{t.hpLost} HP
+                </span>
+              ) : (
+                <span className="roll-miss-tag">MISS</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

@@ -4,9 +4,14 @@ import {
   AttackTargetResult,
   DamageSeverity,
   DamageThresholds,
+  Dice3DStyle,
+  Dice3DType,
   DiceTermResult,
+  DiceTrayAttackTargetSpec,
   DualityOutcome,
   DualityRollPayload,
+  StagedDieSpec,
+  StagedFormulaTerm,
   StandardRollPayload,
   TargetDamageMode,
 } from "../types";
@@ -550,4 +555,496 @@ export function formatRollNotification(
     ? `${roll.isCritical ? "CRIT " : ""}${hitCount}/${roll.targets.length} HIT -> ${roll.damageTotal} dmg`
     : `ALL MISS (${roll.targets.length} targets)`;
   return `${prefix}${roll.attackerName} (${roll.weaponName}): ${roll.attackTotal} (${summary})`;
+}
+
+// ==================== 3D DICE FORMULA & RESULT RESOLVERS ====================
+
+const SIDES_TO_3D_TYPE: Record<number, Dice3DType> = {
+  4: "D4",
+  6: "D6",
+  8: "D8",
+  10: "D10",
+  12: "D12",
+  20: "D20",
+  100: "D100",
+};
+
+export function parseFormulaToStagedTerms(
+  rawFormula: string
+): StagedFormulaTerm[] | null {
+  const cleaned = rawFormula.replace(/\s+/g, "").toLowerCase();
+  if (!cleaned) return null;
+
+  const tokenRegex = /([+-]?)(\d*d\d+|\d+)/g;
+  const matches = [...cleaned.matchAll(tokenRegex)];
+  if (matches.length === 0) return null;
+  if (matches.map((m) => m[0]).join("") !== cleaned) return null;
+
+  const terms: StagedFormulaTerm[] = [];
+  for (const match of matches) {
+    const sign: 1 | -1 = match[1] === "-" ? -1 : 1;
+    const body = match[2];
+    if (body.includes("d")) {
+      const [countStr, sidesStr] = body.split("d");
+      const count = countStr === "" ? 1 : parseInt(countStr, 10);
+      const sides = parseInt(sidesStr, 10);
+      if (
+        Number.isNaN(count) ||
+        Number.isNaN(sides) ||
+        count < 1 ||
+        count > 20 ||
+        sides < 2 ||
+        sides > 1000
+      ) {
+        return null;
+      }
+      terms.push({
+        sign,
+        kind: "dice",
+        label: `${count}d${sides}`,
+        count,
+        sides,
+      });
+    } else {
+      const value = parseInt(body, 10);
+      if (Number.isNaN(value)) return null;
+      terms.push({
+        sign,
+        kind: "flat",
+        label: `${value}`,
+        value,
+      });
+    }
+  }
+  return terms;
+}
+
+export function buildStagedDiceForTerms(
+  terms: StagedFormulaTerm[],
+  role: "damage" | "generic",
+  style: Dice3DStyle
+): StagedDieSpec[] {
+  const dice: StagedDieSpec[] = [];
+  terms.forEach((term, termIndex) => {
+    if (term.kind !== "dice" || !term.count || !term.sides) return;
+    const dieType = SIDES_TO_3D_TYPE[term.sides];
+    if (!dieType) return;
+    for (let i = 0; i < term.count; i++) {
+      if (dieType === "D100") {
+        const pairId = makeId();
+        dice.push({
+          id: `${pairId}-tens`,
+          type: "D100",
+          style,
+          role,
+          termIndex,
+          isTensDie: true,
+          pairId,
+        });
+        dice.push({
+          id: `${pairId}-ones`,
+          type: "D10",
+          style,
+          role,
+          termIndex,
+          isTensDie: false,
+          pairId,
+        });
+      } else {
+        dice.push({
+          id: makeId(),
+          type: dieType,
+          style,
+          role,
+          termIndex,
+        });
+      }
+    }
+  });
+  return dice;
+}
+
+/** Normalize raw 3D face values (D10 face 0 => 10). */
+export function normalizeSingle3DDieValue(
+  type: Dice3DType,
+  rawValue: number
+): number {
+  if (type === "D10" && rawValue === 0) return 10;
+  return rawValue;
+}
+
+export function resolveFormulaFrom3DValues(
+  terms: StagedFormulaTerm[],
+  stagedDice: StagedDieSpec[],
+  rawValues: Record<string, number>
+): { terms: DiceTermResult[]; total: number; maxDiceSum: number } {
+  const results: DiceTermResult[] = [];
+  let total = 0;
+  let maxDiceSum = 0;
+
+  terms.forEach((term, termIndex) => {
+    if (term.kind === "flat") {
+      const val = term.value ?? 0;
+      total += term.sign * val;
+      results.push({
+        sign: term.sign,
+        label: term.label,
+        subtotal: val,
+      });
+      return;
+    }
+
+    const count = term.count ?? 1;
+    const sides = term.sides ?? 6;
+    const termDice = stagedDice.filter((d) => d.termIndex === termIndex);
+    const rolls: number[] = [];
+
+    if (sides === 100 && termDice.length > 0) {
+      const tensDice = termDice.filter((d) => d.isTensDie);
+      for (const tens of tensDice) {
+        const ones = termDice.find(
+          (d) => !d.isTensDie && d.pairId === tens.pairId
+        );
+        const v1 = rawValues[tens.id] ?? 0;
+        const v2 = ones ? rawValues[ones.id] ?? 0 : 0;
+        const combined = v1 === 0 && v2 === 0 ? 100 : v1 + v2;
+        rolls.push(combined);
+      }
+    } else if (termDice.length > 0) {
+      for (const die of termDice) {
+        const raw = rawValues[die.id];
+        const val =
+          typeof raw === "number"
+            ? normalizeSingle3DDieValue(die.type, raw)
+            : rollDie(sides);
+        rolls.push(val);
+      }
+    } else {
+      // Fallback for non-standard die sides (e.g. d3)
+      for (let i = 0; i < count; i++) {
+        rolls.push(rollDie(sides));
+      }
+    }
+
+    const subtotal = rolls.reduce((a, b) => a + b, 0);
+    total += term.sign * subtotal;
+    if (term.sign > 0) {
+      maxDiceSum += count * sides;
+    }
+    results.push({
+      sign: term.sign,
+      label: term.label,
+      rolls,
+      subtotal,
+    });
+  });
+
+  return { terms: results, total, maxDiceSum };
+}
+
+export function resolveDualityRollFrom3D(params: {
+  rollerName: string;
+  rollerColor: string;
+  characterName?: string;
+  hopeDie: number;
+  fearDie: number;
+  advantageDie?: { mode: "adv" | "dis"; value: number };
+  modifier: number;
+  isSecret: boolean;
+  hasTrackedPc: boolean;
+}): DualityRollPayload {
+  const advDelta = params.advantageDie
+    ? params.advantageDie.mode === "adv"
+      ? params.advantageDie.value
+      : -params.advantageDie.value
+    : 0;
+  const total = params.hopeDie + params.fearDie + advDelta + params.modifier;
+  let outcome: DualityOutcome = "hope";
+  if (params.hopeDie === params.fearDie) {
+    outcome = "critical";
+  } else if (params.fearDie > params.hopeDie) {
+    outcome = "fear";
+  }
+
+  return {
+    id: makeId(),
+    kind: "duality",
+    timestamp: Date.now(),
+    rollerName: params.rollerName,
+    rollerColor: params.rollerColor,
+    characterName: params.characterName,
+    hopeDie: params.hopeDie,
+    fearDie: params.fearDie,
+    advantageDie: params.advantageDie,
+    modifier: params.modifier,
+    total,
+    outcome,
+    hopeAdded:
+      params.hasTrackedPc && (outcome === "hope" || outcome === "critical"),
+    fearAdded: params.hasTrackedPc && outcome === "fear",
+    isSecret: params.isSecret,
+  };
+}
+
+export function resolveAttackRollFrom3D(params: {
+  rollerName: string;
+  rollerColor: string;
+  attackerName: string;
+  weaponName: string;
+  hitMod: number;
+  hopeDie: number;
+  fearDie: number;
+  advantageDie?: { mode: "adv" | "dis"; value: number };
+  damageFormula: string;
+  damageTerms: StagedFormulaTerm[];
+  stagedDice: StagedDieSpec[];
+  rawValues: Record<string, number>;
+  targets: DiceTrayAttackTargetSpec[];
+  isSecret: boolean;
+}): AttackRollPayload {
+  const advDelta = params.advantageDie
+    ? params.advantageDie.mode === "adv"
+      ? params.advantageDie.value
+      : -params.advantageDie.value
+    : 0;
+  const attackTotal = params.hopeDie + params.fearDie + advDelta + params.hitMod;
+
+  let outcome: DualityOutcome = "hope";
+  if (params.hopeDie === params.fearDie) {
+    outcome = "critical";
+  } else if (params.fearDie > params.hopeDie) {
+    outcome = "fear";
+  }
+
+  const isCritical = outcome === "critical";
+  const hopeAdded = outcome === "hope" || outcome === "critical";
+  const fearAdded = outcome === "fear";
+
+  const preliminaryHits = params.targets.map((t) => ({
+    target: t,
+    isHit: isCritical || attackTotal >= t.defense,
+  }));
+  const anyHit = preliminaryHits.some((h) => h.isHit);
+
+  if (!anyHit) {
+    return {
+      id: makeId(),
+      kind: "attack",
+      attackSource: "pc",
+      timestamp: Date.now(),
+      rollerName: params.rollerName,
+      rollerColor: params.rollerColor,
+      attackerName: params.attackerName,
+      weaponName: params.weaponName || "Attack",
+      targets: preliminaryHits.map(({ target }) => ({
+        tokenId: target.tokenId,
+        targetName: target.name,
+        defense: target.defense,
+        isHit: false,
+        damageMode: target.damageMode,
+      })),
+      hopeDie: params.hopeDie,
+      fearDie: params.fearDie,
+      advantageDie: params.advantageDie,
+      outcome,
+      isCritical,
+      hitMod: params.hitMod,
+      attackTotal,
+      anyHit: false,
+      hopeAdded,
+      fearAdded,
+      isSecret: params.isSecret,
+    };
+  }
+
+  const dmgRoll = resolveFormulaFrom3DValues(
+    params.damageTerms,
+    params.stagedDice,
+    params.rawValues
+  );
+  const critBonusDamage = isCritical ? dmgRoll.maxDiceSum : 0;
+  const damageTotal = Math.max(0, dmgRoll.total + critBonusDamage);
+
+  const targets: AttackTargetResult[] = preliminaryHits.map(
+    ({ target, isHit }) => {
+      if (!isHit) {
+        return {
+          tokenId: target.tokenId,
+          targetName: target.name,
+          defense: target.defense,
+          isHit: false,
+          damageMode: target.damageMode,
+        };
+      }
+      const effectiveDamage =
+        target.damageMode === "half"
+          ? Math.ceil(damageTotal / 2)
+          : damageTotal;
+      const { severity, hpLost } = evaluateDamageThresholds(
+        effectiveDamage,
+        target.thresholds
+      );
+      return {
+        tokenId: target.tokenId,
+        targetName: target.name,
+        defense: target.defense,
+        isHit: true,
+        damageMode: target.damageMode,
+        effectiveDamage,
+        severity,
+        hpLost,
+      };
+    }
+  );
+
+  return {
+    id: makeId(),
+    kind: "attack",
+    attackSource: "pc",
+    timestamp: Date.now(),
+    rollerName: params.rollerName,
+    rollerColor: params.rollerColor,
+    attackerName: params.attackerName,
+    weaponName: params.weaponName || "Attack",
+    targets,
+    hopeDie: params.hopeDie,
+    fearDie: params.fearDie,
+    advantageDie: params.advantageDie,
+    outcome,
+    isCritical,
+    hitMod: params.hitMod,
+    attackTotal,
+    anyHit: true,
+    damageFormula: params.damageFormula.trim(),
+    damageTerms: dmgRoll.terms,
+    critBonusDamage,
+    damageTotal,
+    hopeAdded,
+    fearAdded,
+    isSecret: params.isSecret,
+  };
+}
+
+export function resolveGmAttackRollFrom3D(params: {
+  rollerName: string;
+  rollerColor: string;
+  attackerName: string;
+  hitMod: number;
+  advantageMode: AdvantageMode;
+  d20Rolls: number[];
+  damageFormula: string;
+  damageTerms: StagedFormulaTerm[];
+  stagedDice: StagedDieSpec[];
+  rawValues: Record<string, number>;
+  targets: DiceTrayAttackTargetSpec[];
+  isSecret: boolean;
+}): AttackRollPayload {
+  const rolls = params.d20Rolls.length > 0 ? params.d20Rolls : [rollDie(20)];
+  const d20Chosen =
+    params.advantageMode === "adv" && rolls.length >= 2
+      ? Math.max(...rolls)
+      : params.advantageMode === "dis" && rolls.length >= 2
+      ? Math.min(...rolls)
+      : rolls[0];
+
+  const isCritical = d20Chosen === 20;
+  const attackTotal = d20Chosen + params.hitMod;
+
+  const preliminaryHits = params.targets.map((t) => ({
+    target: t,
+    isHit: isCritical || attackTotal >= t.defense,
+  }));
+  const anyHit = preliminaryHits.some((h) => h.isHit);
+
+  if (!anyHit) {
+    return {
+      id: makeId(),
+      kind: "attack",
+      attackSource: "gm",
+      timestamp: Date.now(),
+      rollerName: params.rollerName,
+      rollerColor: params.rollerColor,
+      attackerName: params.attackerName,
+      weaponName: "GM Attack",
+      targets: preliminaryHits.map(({ target }) => ({
+        tokenId: target.tokenId,
+        targetName: target.name,
+        defense: target.defense,
+        isHit: false,
+        damageMode: target.damageMode,
+      })),
+      d20Rolls: rolls,
+      d20Chosen,
+      gmAdvantageMode: params.advantageMode,
+      isCritical,
+      hitMod: params.hitMod,
+      attackTotal,
+      anyHit: false,
+      isSecret: params.isSecret,
+    };
+  }
+
+  const dmgRoll = resolveFormulaFrom3DValues(
+    params.damageTerms,
+    params.stagedDice,
+    params.rawValues
+  );
+  const critBonusDamage = isCritical ? dmgRoll.maxDiceSum : 0;
+  const damageTotal = Math.max(0, dmgRoll.total + critBonusDamage);
+
+  const targets: AttackTargetResult[] = preliminaryHits.map(
+    ({ target, isHit }) => {
+      if (!isHit) {
+        return {
+          tokenId: target.tokenId,
+          targetName: target.name,
+          defense: target.defense,
+          isHit: false,
+          damageMode: target.damageMode,
+        };
+      }
+      const effectiveDamage =
+        target.damageMode === "half"
+          ? Math.ceil(damageTotal / 2)
+          : damageTotal;
+      const { severity, hpLost } = evaluateDamageThresholds(
+        effectiveDamage,
+        target.thresholds
+      );
+      return {
+        tokenId: target.tokenId,
+        targetName: target.name,
+        defense: target.defense,
+        isHit: true,
+        damageMode: target.damageMode,
+        effectiveDamage,
+        severity,
+        hpLost,
+      };
+    }
+  );
+
+  return {
+    id: makeId(),
+    kind: "attack",
+    attackSource: "gm",
+    timestamp: Date.now(),
+    rollerName: params.rollerName,
+    rollerColor: params.rollerColor,
+    attackerName: params.attackerName,
+    weaponName: "GM Attack",
+    targets,
+    d20Rolls: rolls,
+    d20Chosen,
+    gmAdvantageMode: params.advantageMode,
+    isCritical,
+    hitMod: params.hitMod,
+    attackTotal,
+    anyHit: true,
+    damageFormula: params.damageFormula.trim(),
+    damageTerms: dmgRoll.terms,
+    critBonusDamage,
+    damageTotal,
+    isSecret: params.isSecret,
+  };
 }

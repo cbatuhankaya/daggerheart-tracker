@@ -2,6 +2,7 @@ import OBR, { buildLabel, buildShape, isImage, Item } from "@owlbear-rodeo/sdk";
 import {
   AttackSource,
   createDefaultStats,
+  DiceTrayRollRequest,
   EXTENSION_ID,
   GameActionPayload,
   GM_ACTION_CHANNEL,
@@ -14,6 +15,7 @@ import {
   PendingAttack,
   ROLL_BROADCAST_CHANNEL,
   RollPayload,
+  StagedDieSpec,
   START_ATTACK_CHANNEL,
   STATS_METADATA_KEY,
   TARGET_MODE_ID,
@@ -22,10 +24,13 @@ import {
 } from "./types";
 import {
   AttackTargetInput,
+  buildStagedDiceForTerms,
   createAttackRoll,
   createGmAttackRoll,
   makeId,
+  parseFormulaToStagedTerms,
 } from "./utils/dice";
+import { is3dDiceEnabled, stageRollInDiceTray } from "./utils/diceTray";
 import {
   appendStoredRollLog,
   applyGameActionAsGM,
@@ -464,6 +469,93 @@ async function executeAttackOnTargets(
         "No valid targets remained for the attack.",
         "WARNING"
       );
+      return;
+    }
+
+    // If 3D Dice mode is enabled, stage attack dice + damage dice together in the 3D tray
+    if (is3dDiceEnabled()) {
+      const damageTerms = parseFormulaToStagedTerms(pending.damageFormula);
+      if (!damageTerms) {
+        await OBR.notification.show(
+          `Invalid damage formula: "${pending.damageFormula}" (e.g. 1d8+2)`,
+          "WARNING"
+        );
+        return;
+      }
+
+      const dice: StagedDieSpec[] = [];
+      if (pending.attackSource === "pc") {
+        dice.push(
+          { id: makeId(), type: "D12", style: "IRON", role: "hope" },
+          { id: makeId(), type: "D12", style: "GALAXY", role: "fear" }
+        );
+        if (pending.advantageMode === "adv") {
+          dice.push({
+            id: makeId(),
+            type: "D6",
+            style: "SUNRISE",
+            role: "adv",
+          });
+        } else if (pending.advantageMode === "dis") {
+          dice.push({
+            id: makeId(),
+            type: "D6",
+            style: "SUNSET",
+            role: "dis",
+          });
+        }
+      } else {
+        const d20Count =
+          pending.advantageMode === "adv" || pending.advantageMode === "dis"
+            ? 2
+            : 1;
+        for (let i = 0; i < d20Count; i++) {
+          dice.push({
+            id: makeId(),
+            type: "D20",
+            style: "GALAXY",
+            role: "d20",
+          });
+        }
+      }
+
+      // Line up damage dice at the same time in distinct SUNSET style
+      dice.push(...buildStagedDiceForTerms(damageTerms, "damage", "SUNSET"));
+
+      const targetSummary =
+        targetInputs.length === 1
+          ? targetInputs[0].name
+          : `${targetInputs.length} Targets`;
+      const modStr =
+        pending.hitMod >= 0 ? `+${pending.hitMod}` : `${pending.hitMod}`;
+
+      const trayRequest: DiceTrayRollRequest = {
+        requestId: makeId(),
+        kind: "attack",
+        attackSource: pending.attackSource,
+        title: `${pending.attackerName} → ${targetSummary} (${modStr})`,
+        rollerName: pending.rollerName,
+        rollerColor: pending.rollerColor,
+        attackerTokenId: pending.attackerTokenId,
+        attackerName: pending.attackerName,
+        weaponName: pending.weaponName,
+        hitMod: pending.hitMod,
+        advantageMode: pending.advantageMode,
+        damageFormula: pending.damageFormula.trim(),
+        damageTerms,
+        targets: targetInputs.map((t) => ({
+          tokenId: t.tokenId,
+          name: t.name,
+          defense: t.defense,
+          thresholds: t.thresholds,
+          damageMode: t.damageMode ?? "full",
+        })),
+        isSecret: pending.isSecret,
+        dice,
+        createdAt: Date.now(),
+      };
+
+      await stageRollInDiceTray(trayRequest);
       return;
     }
 
