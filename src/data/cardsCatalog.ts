@@ -327,6 +327,82 @@ const RAW_CARDS: readonly CardTuple[] = [
   ["c268", "Orc", "ancestry", "Ancestry", "Ancestry", 0, 0, 0],
   ["c269", "Ribbet", "ancestry", "Ancestry", "Ancestry", 0, 0, 0],
   ["c270", "Simiah", "ancestry", "Ancestry", "Ancestry", 0, 0, 0],
+
+  // ==================== HOPE & FEAR: DREAD DOMAIN (hf001 - hf021) ====================
+  ["hf001", "Blighting Strike", "domain", "Dread", "Spell", 1, 1, 0],
+  ["hf002", "Umbral Veil", "domain", "Dread", "Spell", 1, 1, 1],
+  ["hf003", "Voice of Dread", "domain", "Dread", "Spell", 1, 0, 0],
+  ["hf004", "Hideous Retribution", "domain", "Dread", "Spell", 2, 2, 0],
+  ["hf005", "Siphon Essence", "domain", "Dread", "Spell", 2, 1, 0],
+  ["hf006", "Shared Trauma", "domain", "Dread", "Spell", 3, 1, 0],
+  ["hf007", "Terrify", "domain", "Dread", "Spell", 3, 1, 0],
+  ["hf008", "Chains of Affliction", "domain", "Dread", "Spell", 4, 2, 0],
+  ["hf009", "Summon Horror", "domain", "Dread", "Spell", 4, 2, 0],
+
+  ["hf010", "Dire Strike", "domain", "Dread", "Spell", 5, 2, 0],
+  ["hf011", "Spectral Mist", "domain", "Dread", "Spell", 5, 0, 0],
+  ["hf012", "Darkfire", "domain", "Dread", "Spell", 6, 2, 0],
+  ["hf013", "Jump Scare", "domain", "Dread", "Spell", 6, 1, 0],
+  ["hf014", "Dread-Touched", "domain", "Dread", "Ability", 7, 2, 0],
+  ["hf015", "Wall of Hunger", "domain", "Dread", "Spell", 7, 2, 0],
+  ["hf016", "Dark Army", "domain", "Dread", "Spell", 8, 2, 1],
+  ["hf017", "Eldritch Flesh", "domain", "Dread", "Spell", 8, 1, 0],
+  ["hf018", "Damnation", "domain", "Dread", "Spell", 9, 2, 0],
+
+  ["hf019", "Savor the Anguish", "domain", "Dread", "Spell", 9, 1, 0],
+  ["hf020", "Avatar of Terror", "domain", "Dread", "Spell", 10, 2, 0],
+  ["hf021", "Invoke Torment", "domain", "Dread", "Spell", 10, 2, 0],
+
+  // ==================== HOPE & FEAR: SUBCLASSES (hf022 - hf045) ====================
+  ["hf022", "Executioners Guild", "subclass", "Assassin", "Foundation", 0, 0, 0],
+  ["hf023", "Executioners Guild", "subclass", "Assassin", "Specialization", 0, 0, 0],
+  ["hf024", "Executioners Guild", "subclass", "Assassin", "Mastery", 0, 0, 0],
+  ["hf025", "Poisoners Guild", "subclass", "Assassin", "Foundation", 0, 0, 1],
+  ["hf026", "Poisoners Guild", "subclass", "Assassin", "Specialization", 0, 0, 0],
+  ["hf027", "Poisoners Guild", "subclass", "Assassin", "Mastery", 0, 0, 0],
+
+  ["hf028", "Juggernaut", "subclass", "Brawler", "Foundation", 0, 0, 0],
+  ["hf029", "Juggernaut", "subclass", "Brawler", "Specialization", 0, 0, 0],
+  ["hf030", "Juggernaut", "subclass", "Brawler", "Mastery", 0, 0, 0],
+  ["hf031", "Martial Artist", "subclass", "Brawler", "Foundation", 0, 0, 0],
+  ["hf032", "Martial Artist", "subclass", "Brawler", "Specialization", 0, 0, 0],
+  ["hf033", "Martial Artist", "subclass", "Brawler", "Mastery", 0, 0, 0],
+  ["hf034", "Pact of the Endless", "subclass", "Warlock", "Foundation", 0, 0, 0],
+  ["hf035", "Pact of the Endless", "subclass", "Warlock", "Specialization", 0, 0, 0],
+  ["hf036", "Pact of the Endless", "subclass", "Warlock", "Mastery", 0, 0, 0],
+
+  ["hf037", "Pact of the Wrathful", "subclass", "Warlock", "Foundation", 0, 0, 0],
+  ["hf038", "Pact of the Wrathful", "subclass", "Warlock", "Specialization", 0, 0, 0],
+  ["hf039", "Pact of the Wrathful", "subclass", "Warlock", "Mastery", 0, 0, 0],
+  ["hf040", "Hedge", "subclass", "Witch", "Foundation", 0, 0, 1],
+  ["hf041", "Hedge", "subclass", "Witch", "Specialization", 0, 0, 1],
+  ["hf042", "Hedge", "subclass", "Witch", "Mastery", 0, 0, 1],
+  ["hf043", "Moon", "subclass", "Witch", "Foundation", 0, 0, 0],
+  ["hf044", "Moon", "subclass", "Witch", "Specialization", 0, 0, 0],
+  ["hf045", "Moon", "subclass", "Witch", "Mastery", 0, 0, 1],
+
+  // ==================== HOPE & FEAR: ANCESTRIES & COMMUNITIES (hf046 - hf057) ====================
+  ["hf046", "Aetheris", "ancestry", "Ancestry", "Ancestry", 0, 0, 0],
+  ["hf047", "Earthkin", "ancestry", "Ancestry", "Ancestry", 0, 0, 0],
+  ["hf048", "Emberkin", "ancestry", "Ancestry", "Ancestry", 0, 0, 0],
+  ["hf049", "Skykin", "ancestry", "Ancestry", "Ancestry", 0, 0, 0],
+  ["hf050", "Tidekin", "ancestry", "Ancestry", "Ancestry", 0, 0, 0],
+  ["hf051", "Gnome", "ancestry", "Ancestry", "Ancestry", 0, 0, 0],
+  ["hf052", "Duneborne", "community", "Community", "Community", 0, 0, 0],
+  ["hf053", "Freeborne", "community", "Community", "Community", 0, 0, 0],
+  ["hf054", "Frostborne", "community", "Community", "Community", 0, 0, 0],
+
+  ["hf055", "Hearthborne", "community", "Community", "Community", 0, 0, 0],
+  ["hf056", "Reborne", "community", "Community", "Community", 0, 0, 0],
+  ["hf057", "Warborne", "community", "Community", "Community", 0, 0, 0],
+
+  // ==================== HOPE & FEAR: TRANSFORMATIONS (hf058 - hf063) ====================
+  ["hf058", "Demigod", "transformation", "Transformation", "Transformation", 0, 0, 0],
+  ["hf059", "Ghost", "transformation", "Transformation", "Transformation", 0, 0, 0],
+  ["hf060", "Reanimated", "transformation", "Transformation", "Transformation", 0, 0, 0],
+  ["hf061", "Shapeshifter", "transformation", "Transformation", "Transformation", 0, 0, 0],
+  ["hf062", "Vampire", "transformation", "Transformation", "Transformation", 0, 0, 1],
+  ["hf063", "Werewolf", "transformation", "Transformation", "Transformation", 0, 0, 0],
 ];
 
 export const OFFICIAL_CARDS: CatalogCard[] = RAW_CARDS.map(
@@ -353,6 +429,7 @@ export const DOMAIN_NAMES = [
   "Blade",
   "Bone",
   "Codex",
+  "Dread",
   "Grace",
   "Midnight",
   "Sage",
@@ -361,14 +438,18 @@ export const DOMAIN_NAMES = [
 ] as const;
 
 export const CLASS_NAMES = [
+  "Assassin",
   "Bard",
+  "Brawler",
   "Druid",
   "Guardian",
   "Ranger",
   "Rogue",
   "Seraph",
   "Sorcerer",
+  "Warlock",
   "Warrior",
+  "Witch",
   "Wizard",
 ] as const;
 
@@ -379,13 +460,18 @@ export function getCardAccentColor(group: string): string {
       return "#a855f7";
     case "blade":
     case "warrior":
+    case "assassin":
       return "#ef4444";
     case "bone":
     case "ranger":
+    case "brawler":
       return "#94a3b8";
     case "codex":
     case "wizard":
       return "#3b82f6";
+    case "dread":
+    case "warlock":
+      return "#7e22ce";
     case "grace":
     case "bard":
       return "#ec4899";
@@ -394,6 +480,7 @@ export function getCardAccentColor(group: string): string {
       return "#6366f1";
     case "sage":
     case "druid":
+    case "witch":
       return "#22c55e";
     case "splendor":
     case "seraph":
@@ -405,6 +492,8 @@ export function getCardAccentColor(group: string): string {
       return "#14b8a6";
     case "ancestry":
       return "#f59e0b";
+    case "transformation":
+      return "#d946ef";
     default:
       return "#a78bfa";
   }

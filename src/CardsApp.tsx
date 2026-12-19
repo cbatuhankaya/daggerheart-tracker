@@ -801,12 +801,16 @@ export const CardsApp: React.FC = () => {
         ? "Ancestry"
         : customCategory === "community"
         ? "Community"
+        : customCategory === "transformation"
+        ? "Transformation"
         : customGroup.trim() || "Custom",
     cardType:
       customCategory === "ancestry"
         ? "Ancestry"
         : customCategory === "community"
         ? "Community"
+        : customCategory === "transformation"
+        ? "Transformation"
         : customCardType.trim() || "Ability",
     level: customCategory === "domain" ? customLevel : 0,
     recallCost: customCategory === "domain" ? customRecall : 0,
@@ -1260,7 +1264,7 @@ export const CardsApp: React.FC = () => {
                     <input
                       type="text"
                       className="catalog-search"
-                      placeholder="Search 270 cards by name, domain, class..."
+                      placeholder="Search cards by name, domain, class..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                     />
@@ -1272,6 +1276,7 @@ export const CardsApp: React.FC = () => {
                           "subclass",
                           "ancestry",
                           "community",
+                          "transformation",
                         ] as const
                       ).map((cat) => (
                         <button
@@ -1527,6 +1532,9 @@ export const CardsApp: React.FC = () => {
                           <option value="subclass">Subclass (Core)</option>
                           <option value="ancestry">Ancestry (Core)</option>
                           <option value="community">Community (Core)</option>
+                          <option value="transformation">
+                            Transformation (Core)
+                          </option>
                         </select>
                       </label>
 

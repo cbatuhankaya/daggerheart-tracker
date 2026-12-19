@@ -303,7 +303,8 @@ function isValidCustomCard(val: unknown): val is CatalogCard {
     (obj.category === "domain" ||
       obj.category === "subclass" ||
       obj.category === "ancestry" ||
-      obj.category === "community")
+      obj.category === "community" ||
+      obj.category === "transformation")
   );
 }
 

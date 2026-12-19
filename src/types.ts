@@ -419,7 +419,12 @@ export function isDaggerheartStats(val: unknown): val is DaggerheartStats {
 
 // ==================== CARDS SYSTEM TYPES ====================
 
-export type CardCategory = "domain" | "subclass" | "ancestry" | "community";
+export type CardCategory =
+  | "domain"
+  | "subclass"
+  | "ancestry"
+  | "community"
+  | "transformation";
 
 export interface CatalogCard {
   id: string;
