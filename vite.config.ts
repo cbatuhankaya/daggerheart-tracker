@@ -17,6 +17,8 @@ export default defineConfig({
         embed: resolve(__dirname, "embed.html"),
         rollToast: resolve(__dirname, "roll-toast.html"),
         diceTray: resolve(__dirname, "dice-tray.html"),
+        cards: resolve(__dirname, "cards.html"),
+        cardPlay: resolve(__dirname, "card-play.html"),
       },
     },
   },

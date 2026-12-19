@@ -1,5 +1,9 @@
-import OBR from "@owlbear-rodeo/sdk";
+import OBR, { Item } from "@owlbear-rodeo/sdk";
 import {
+  CARDS_METADATA_KEY,
+  CatalogCard,
+  CharacterCardDeck,
+  CUSTOM_CARDS_METADATA_KEY,
   DaggerheartStats,
   FEAR_METADATA_KEY,
   FearState,
@@ -9,6 +13,7 @@ import {
   GmAttackEntry,
   GROUPS_METADATA_KEY,
   MAX_FEAR,
+  normalizeCardDeck,
   normalizeGmAttack,
   normalizeStats,
   ORDER_METADATA_KEY,
@@ -264,4 +269,71 @@ export function appendStoredRollLog(payload: RollPayload): RollPayload[] {
     // Ignore storage quota errors
   }
   return next;
+}
+
+// ==================== CARDS STORAGE HELPERS ====================
+
+export function readCardDeckFromItem(item: Item): CharacterCardDeck {
+  return normalizeCardDeck(item.metadata?.[CARDS_METADATA_KEY]);
+}
+
+export async function updateCharacterCardDeck(
+  tokenId: string,
+  updater: (current: CharacterCardDeck) => CharacterCardDeck
+): Promise<void> {
+  await OBR.scene.items.updateItems([tokenId], (items) => {
+    for (const item of items) {
+      const existing = normalizeCardDeck(item.metadata?.[CARDS_METADATA_KEY]);
+      item.metadata[CARDS_METADATA_KEY] = normalizeCardDeck(updater(existing));
+    }
+  });
+}
+
+function isValidCustomCard(val: unknown): val is CatalogCard {
+  if (!val || typeof val !== "object") return false;
+  const obj = val as Record<string, unknown>;
+  return (
+    typeof obj.id === "string" &&
+    obj.id.length > 0 &&
+    typeof obj.name === "string" &&
+    obj.name.trim().length > 0 &&
+    (obj.category === "domain" ||
+      obj.category === "subclass" ||
+      obj.category === "ancestry" ||
+      obj.category === "community")
+  );
+}
+
+export function readCustomCardsFromMetadata(
+  metadata: Record<string, unknown>
+): CatalogCard[] {
+  const raw = metadata?.[CUSTOM_CARDS_METADATA_KEY];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isValidCustomCard).map((c) => ({
+    ...c,
+    isCustom: true,
+    group: String(c.group || "Custom").trim() || "Custom",
+    cardType: String(c.cardType || "Ability").trim() || "Ability",
+    level:
+      typeof c.level === "number" && Number.isFinite(c.level)
+        ? Math.max(0, Math.min(10, Math.round(c.level)))
+        : 1,
+    recallCost:
+      typeof c.recallCost === "number" && Number.isFinite(c.recallCost)
+        ? Math.max(0, Math.min(12, Math.round(c.recallCost)))
+        : 0,
+    usesTokens: Boolean(c.usesTokens),
+  }));
+}
+
+export async function saveCustomCardsToScene(
+  cards: CatalogCard[]
+): Promise<void> {
+  const cleaned = cards.filter(isValidCustomCard).map((c) => ({
+    ...c,
+    isCustom: true,
+  }));
+  await OBR.scene.setMetadata({
+    [CUSTOM_CARDS_METADATA_KEY]: cleaned,
+  });
 }

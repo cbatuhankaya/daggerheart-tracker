@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import OBR, { isImage, Item } from "@owlbear-rodeo/sdk";
 import {
   AdvantageMode,
+  CARDS_BAR_STATE_KEY,
   DaggerheartStats,
   DICE_3D_ENABLED_KEY,
   DiceTrayRollRequest,
@@ -61,6 +62,10 @@ import {
   stageRollInDiceTray,
 } from "./utils/diceTray";
 import { showRollToastPopover } from "./utils/rollToast";
+import {
+  isCardsBarReportedOpen,
+  toggleCardsBarPopover,
+} from "./utils/cardsPopover";
 import { CharacterCard } from "./components/CharacterCard";
 import { FearCard } from "./components/FearCard";
 import { GmAttacksCard } from "./components/GmAttacksCard";
@@ -177,6 +182,9 @@ export const App: React.FC = () => {
   const [secretRoll, setSecretRoll] = useState(false);
   const [dice3dEnabled, setDice3dEnabledState] =
     useState<boolean>(is3dDiceEnabled);
+  const [cardsBarOpen, setCardsBarOpen] = useState<boolean>(
+    isCardsBarReportedOpen
+  );
   const [rollLog, setRollLog] = useState<RollPayload[]>(loadStoredRollLog);
   const [showFullLog, setShowFullLog] = useState(false);
 
@@ -215,6 +223,10 @@ export const App: React.FC = () => {
     const handleStorage = (e: StorageEvent) => {
       if (e.key === DICE_3D_ENABLED_KEY) {
         setDice3dEnabledState(is3dDiceEnabled());
+      } else if (e.key === CARDS_BAR_STATE_KEY) {
+        setCardsBarOpen(isCardsBarReportedOpen());
+      } else if (e.key === SELECTED_PC_STORAGE_KEY && e.newValue !== null) {
+        setSelectedPcId(e.newValue);
       }
     };
 
@@ -716,6 +728,11 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleToggleCards = async () => {
+    const nextOpen = await toggleCardsBarPopover();
+    setCardsBarOpen(nextOpen);
+  };
+
   const handleToggle3dDice = async () => {
     const next = !dice3dEnabled;
     setDice3dEnabledState(next);
@@ -1030,7 +1047,7 @@ export const App: React.FC = () => {
               onClick={() => setAdvMode(advMode === "dis" ? "none" : "dis")}
               title="Disadvantage (-1d6 · one-shot)"
             >
-              -d6
+              DIS
             </button>
             <button
               type="button"
@@ -1038,7 +1055,7 @@ export const App: React.FC = () => {
               onClick={() => setAdvMode(advMode === "adv" ? "none" : "adv")}
               title="Advantage (+1d6 · one-shot)"
             >
-              +d6
+              ADV
             </button>
           </div>
 
@@ -1069,6 +1086,15 @@ export const App: React.FC = () => {
             <span>3D</span>
           </button>
 
+          <button
+            type="button"
+            className={`pill-action-btn ${cardsBarOpen ? "active-cards" : ""}`}
+            title="Open / Close Daggerheart Cards Bar"
+            onClick={() => void handleToggleCards()}
+          >
+            <span>Cards</span>
+          </button>
+
           {isGM && (
             <button
               type="button"
@@ -1097,6 +1123,25 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      {pcs.length > 0 && (
+        <div className="active-pc-strip">
+          <span className="duality-pc-label">Active PC</span>
+          <select
+            className="duality-pc-select"
+            value={activePcForDuality?.tokenId ?? ""}
+            onChange={(e) => handleSelectPc(e.target.value)}
+            title="Active PC for Cards, Duality auto Hope/Fear, and 3D Dice presets"
+          >
+            <option value="">None (Manual Hope/Fear)</option>
+            {pcs.map((pc) => (
+              <option key={pc.tokenId} value={pc.tokenId}>
+                {pc.stats.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {isGM && addingGroup && (
         <div className="inline-subbar">
           <input
@@ -1123,25 +1168,6 @@ export const App: React.FC = () => {
 
       {showDualityBar && (
         <div className="duality-bar">
-          {pcs.length > 0 && (
-            <div className="duality-pc-row">
-              <span className="duality-pc-label">Roller PC</span>
-              <select
-                className="duality-pc-select"
-                value={activePcForDuality?.tokenId ?? ""}
-                onChange={(e) => handleSelectPc(e.target.value)}
-                title="Select your PC to automatically grant +1 Hope or +1 DM Fear on Duality rolls"
-              >
-                <option value="">None (Manual Hope/Fear)</option>
-                {pcs.map((pc) => (
-                  <option key={pc.tokenId} value={pc.tokenId}>
-                    {pc.stats.name} (Auto Hope/Fear)
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
           <div className="duality-controls">
             <label className="duality-mod-wrap">
               <span>Mod</span>

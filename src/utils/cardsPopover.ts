@@ -1,0 +1,254 @@
+import OBR from "@owlbear-rodeo/sdk";
+import {
+  CARD_PLAY_ACK_CHANNEL,
+  CARD_PLAY_BROADCAST_CHANNEL,
+  CARD_PLAY_LOCAL_CHANNEL,
+  CARD_PLAY_PENDING_KEY,
+  CARD_PLAY_POPOVER_ID,
+  CARD_PLAY_STATE_KEY,
+  CARDS_BAR_STATE_KEY,
+  CARDS_POPOVER_ID,
+  PlayedCardPayload,
+} from "../types";
+
+export const CARDS_BAR_WIDTH = 900;
+export const CARDS_BAR_NORMAL_HEIGHT = 248;
+export const CARDS_BAR_MINIMIZED_HEIGHT = 44;
+export const CARDS_BAR_HOVER_HEIGHT = 440;
+export const CARDS_BAR_DRAWER_HEIGHT = 590;
+
+export const CARD_PLAY_WIDTH = 286;
+export const CARD_PLAY_HEIGHT = 446;
+
+interface PopoverStateRecord {
+  status: "opening" | "open" | "closed";
+  updatedAt: number;
+}
+
+const OPENING_GRACE_MS = 900;
+const ACK_TIMEOUT_MS = 220;
+
+function readState(key: string): PopoverStateRecord | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PopoverStateRecord>;
+    if (
+      (parsed.status === "opening" ||
+        parsed.status === "open" ||
+        parsed.status === "closed") &&
+      typeof parsed.updatedAt === "number"
+    ) {
+      return { status: parsed.status, updatedAt: parsed.updatedAt };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeState(key: string, status: "opening" | "open" | "closed"): void {
+  try {
+    const record: PopoverStateRecord = { status, updatedAt: Date.now() };
+    localStorage.setItem(key, JSON.stringify(record));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function writeCardsBarState(
+  status: "opening" | "open" | "closed"
+): void {
+  writeState(CARDS_BAR_STATE_KEY, status);
+}
+
+export function isCardsBarReportedOpen(): boolean {
+  const s = readState(CARDS_BAR_STATE_KEY);
+  return s?.status === "open" || s?.status === "opening";
+}
+
+export async function openCardsBarPopover(): Promise<void> {
+  try {
+    const [vw, vh] = await Promise.all([
+      OBR.viewport.getWidth(),
+      OBR.viewport.getHeight(),
+    ]);
+
+    const width = Math.min(CARDS_BAR_WIDTH, Math.max(540, vw - 24));
+    const height = Math.min(CARDS_BAR_NORMAL_HEIGHT, Math.max(180, vh - 24));
+
+    writeCardsBarState("opening");
+
+    await OBR.popover.open({
+      id: CARDS_POPOVER_ID,
+      url: "/cards.html",
+      width,
+      height,
+      anchorReference: "POSITION",
+      anchorPosition: {
+        left: Math.round(vw / 2),
+        top: Math.max(24, vh - 8),
+      },
+      anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+      transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+      disableClickAway: true,
+      hidePaper: true,
+    });
+  } catch (err) {
+    console.error("[Daggerheart Tracker] Failed to open Cards bar:", err);
+  }
+}
+
+export async function closeCardsBarPopover(): Promise<void> {
+  writeCardsBarState("closed");
+  try {
+    await OBR.popover.close(CARDS_POPOVER_ID);
+  } catch {
+    // Ignore if already closed
+  }
+}
+
+export async function toggleCardsBarPopover(): Promise<boolean> {
+  if (isCardsBarReportedOpen()) {
+    await closeCardsBarPopover();
+    return false;
+  }
+  await openCardsBarPopover();
+  return true;
+}
+
+// ==================== PLAYED CARD SHOWCASE ====================
+
+export function writeCardPlayState(
+  status: "opening" | "open" | "closed"
+): void {
+  writeState(CARD_PLAY_STATE_KEY, status);
+}
+
+export function storePendingPlayedCard(payload: PlayedCardPayload): void {
+  try {
+    localStorage.setItem(CARD_PLAY_PENDING_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function readPendingPlayedCard(): PlayedCardPayload | null {
+  try {
+    const raw = localStorage.getItem(CARD_PLAY_PENDING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PlayedCardPayload;
+    if (
+      parsed &&
+      typeof parsed.id === "string" &&
+      parsed.card &&
+      typeof parsed.card.name === "string"
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function tryDeliverToOpenCardPlay(
+  payload: PlayedCardPayload
+): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    let unsub: (() => void) | null = null;
+
+    const finish = (acked: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      try {
+        unsub?.();
+      } catch {
+        // Ignore
+      }
+      resolve(acked);
+    };
+
+    const timer = window.setTimeout(() => finish(false), ACK_TIMEOUT_MS);
+
+    try {
+      unsub = OBR.broadcast.onMessage(CARD_PLAY_ACK_CHANNEL, (event) => {
+        const data = event.data as { id?: string } | undefined;
+        if (data && data.id === payload.id) {
+          finish(true);
+        }
+      });
+
+      void OBR.broadcast
+        .sendMessage(CARD_PLAY_LOCAL_CHANNEL, payload, { destination: "LOCAL" })
+        .catch(() => finish(false));
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+export async function showPlayedCardPopover(
+  payload: PlayedCardPayload
+): Promise<void> {
+  try {
+    storePendingPlayedCard(payload);
+    const state = readState(CARD_PLAY_STATE_KEY);
+
+    if (
+      state?.status === "opening" &&
+      Date.now() - state.updatedAt < OPENING_GRACE_MS
+    ) {
+      await OBR.broadcast
+        .sendMessage(CARD_PLAY_LOCAL_CHANNEL, payload, { destination: "LOCAL" })
+        .catch(() => {});
+      return;
+    }
+
+    if (state?.status === "open") {
+      const delivered = await tryDeliverToOpenCardPlay(payload);
+      if (delivered) {
+        return;
+      }
+    }
+
+    const [vw, vh] = await Promise.all([
+      OBR.viewport.getWidth(),
+      OBR.viewport.getHeight(),
+    ]);
+
+    const height = Math.min(CARD_PLAY_HEIGHT, Math.max(320, vh - 40));
+    const width = Math.min(CARD_PLAY_WIDTH, Math.max(240, vw - 24));
+
+    writeCardPlayState("opening");
+
+    await OBR.popover.open({
+      id: CARD_PLAY_POPOVER_ID,
+      url: `/card-play.html?id=${encodeURIComponent(payload.id)}`,
+      width,
+      height,
+      anchorReference: "POSITION",
+      anchorPosition: {
+        left: Math.max(16, vw - 20),
+        top: Math.max(16, vh - 20),
+      },
+      anchorOrigin: { horizontal: "RIGHT", vertical: "BOTTOM" },
+      transformOrigin: { horizontal: "RIGHT", vertical: "BOTTOM" },
+      disableClickAway: true,
+      hidePaper: true,
+    });
+  } catch (err) {
+    console.error("[Daggerheart Tracker] Failed to open played card popup:", err);
+  }
+}
+
+export async function playAndBroadcastCard(
+  payload: PlayedCardPayload
+): Promise<void> {
+  await showPlayedCardPopover(payload);
+  await OBR.broadcast.sendMessage(CARD_PLAY_BROADCAST_CHANNEL, payload, {
+    destination: "REMOTE",
+  });
+}

@@ -5,6 +5,8 @@ export const GROUPS_METADATA_KEY = `${EXTENSION_ID}/groups`;
 export const ORDER_METADATA_KEY = `${EXTENSION_ID}/order`;
 export const FEAR_METADATA_KEY = `${EXTENSION_ID}/fear`;
 export const GM_ATTACKS_METADATA_KEY = `${EXTENSION_ID}/gm-attacks`;
+export const CARDS_METADATA_KEY = `${EXTENSION_ID}/cards`;
+export const CUSTOM_CARDS_METADATA_KEY = `${EXTENSION_ID}/custom-cards`;
 
 export const ROLL_BROADCAST_CHANNEL = `${EXTENSION_ID}/rolls`;
 export const LOCAL_ROLL_LOG_CHANNEL = `${EXTENSION_ID}/local-roll-log`;
@@ -12,11 +14,16 @@ export const ROLL_TOAST_CHANNEL = `${EXTENSION_ID}/roll-toast-push`;
 export const ROLL_TOAST_ACK_CHANNEL = `${EXTENSION_ID}/roll-toast-ack`;
 export const DICE_TRAY_STAGE_CHANNEL = `${EXTENSION_ID}/dice-tray-stage`;
 export const DICE_TRAY_ACK_CHANNEL = `${EXTENSION_ID}/dice-tray-ack`;
+export const CARD_PLAY_BROADCAST_CHANNEL = `${EXTENSION_ID}/card-play`;
+export const CARD_PLAY_LOCAL_CHANNEL = `${EXTENSION_ID}/card-play-local`;
+export const CARD_PLAY_ACK_CHANNEL = `${EXTENSION_ID}/card-play-ack`;
 export const START_ATTACK_CHANNEL = `${EXTENSION_ID}/start-attack`;
 export const GM_ACTION_CHANNEL = `${EXTENSION_ID}/gm-action`;
 
 export const ROLL_POPOVER_ID = `${EXTENSION_ID}/roll-toast`;
 export const DICE_TRAY_POPOVER_ID = `${EXTENSION_ID}/dice-tray`;
+export const CARDS_POPOVER_ID = `${EXTENSION_ID}/cards-bar`;
+export const CARD_PLAY_POPOVER_ID = `${EXTENSION_ID}/card-play-toast`;
 export const TARGET_TOOL_ID = `${EXTENSION_ID}/target-tool`;
 export const TARGET_MODE_ID = `${EXTENSION_ID}/target-mode`;
 
@@ -31,6 +38,9 @@ export const ROLL_TOAST_STATE_KEY = `${EXTENSION_ID}/toast-state`;
 export const DICE_3D_ENABLED_KEY = `${EXTENSION_ID}/dice-3d-enabled`;
 export const DICE_TRAY_STATE_KEY = `${EXTENSION_ID}/dice-tray-state`;
 export const DICE_TRAY_PENDING_KEY = `${EXTENSION_ID}/dice-tray-pending`;
+export const CARD_PLAY_PENDING_KEY = `${EXTENSION_ID}/card-play-pending`;
+export const CARD_PLAY_STATE_KEY = `${EXTENSION_ID}/card-play-state`;
+export const CARDS_BAR_STATE_KEY = `${EXTENSION_ID}/cards-bar-state`;
 
 export const MAX_FEAR = 12;
 
@@ -395,4 +405,85 @@ export function isDaggerheartStats(val: unknown): val is DaggerheartStats {
     typeof obj.hp === "object" &&
     typeof obj.stress === "object"
   );
+}
+
+// ==================== CARDS SYSTEM TYPES ====================
+
+export type CardCategory = "domain" | "subclass" | "ancestry" | "community";
+
+export interface CatalogCard {
+  id: string;
+  name: string;
+  category: CardCategory;
+  /** Domain (e.g. Blade, Arcana) for domain cards, Class (e.g. Warrior) for subclass, or Ancestry/Community */
+  group: string;
+  /** Ability, Spell, Grimoire, Foundation, Specialization, Mastery, Ancestry, Community */
+  cardType: string;
+  level: number;
+  recallCost: number;
+  usesTokens: boolean;
+  image?: string;
+  text?: string;
+  isCustom?: boolean;
+}
+
+export interface OwnedCardInstance {
+  cardId: string;
+  tokens?: number;
+  showTokens?: boolean;
+  exhausted?: boolean;
+}
+
+export interface CharacterCardDeck {
+  core: OwnedCardInstance[];
+  loadout: OwnedCardInstance[];
+  vault: OwnedCardInstance[];
+}
+
+export interface PlayedCardPayload {
+  id: string;
+  timestamp: number;
+  playerName: string;
+  characterName: string;
+  card: CatalogCard;
+  tokens?: number;
+}
+
+export function createEmptyCardDeck(): CharacterCardDeck {
+  return { core: [], loadout: [], vault: [] };
+}
+
+export function normalizeCardDeck(raw: unknown): CharacterCardDeck {
+  if (!raw || typeof raw !== "object") return createEmptyCardDeck();
+  const obj = raw as Record<string, unknown>;
+  const cleanList = (arr: unknown): OwnedCardInstance[] => {
+    if (!Array.isArray(arr)) return [];
+    const seen = new Set<string>();
+    const out: OwnedCardInstance[] = [];
+    for (const item of arr) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      if (typeof rec.cardId !== "string" || !rec.cardId || seen.has(rec.cardId)) {
+        continue;
+      }
+      seen.add(rec.cardId);
+      out.push({
+        cardId: rec.cardId,
+        tokens:
+          typeof rec.tokens === "number" && Number.isFinite(rec.tokens)
+            ? Math.max(0, Math.min(99, Math.round(rec.tokens)))
+            : 0,
+        showTokens:
+          typeof rec.showTokens === "boolean" ? rec.showTokens : undefined,
+        exhausted: Boolean(rec.exhausted),
+      });
+    }
+    return out;
+  };
+
+  return {
+    core: cleanList(obj.core),
+    loadout: cleanList(obj.loadout).slice(0, 5),
+    vault: cleanList(obj.vault),
+  };
 }

@@ -1,6 +1,7 @@
 import OBR, { buildLabel, buildShape, isImage, Item } from "@owlbear-rodeo/sdk";
 import {
   AttackSource,
+  CARD_PLAY_BROADCAST_CHANNEL,
   createDefaultStats,
   DiceTrayRollRequest,
   EXTENSION_ID,
@@ -13,6 +14,7 @@ import {
   normalizeStats,
   PENDING_ATTACK_STORAGE_KEY,
   PendingAttack,
+  PlayedCardPayload,
   ROLL_BROADCAST_CHANNEL,
   RollPayload,
   StagedDieSpec,
@@ -37,6 +39,7 @@ import {
   dispatchGameAction,
 } from "./utils/obrHelpers";
 import { removeTokenOverlays, syncAllOverlays } from "./utils/overlays";
+import { showPlayedCardPopover } from "./utils/cardsPopover";
 import { showRollToastPopover } from "./utils/rollToast";
 
 const TARGET_RING_PREFIX = "dh-target-ring-";
@@ -816,6 +819,13 @@ OBR.onReady(async () => {
     if (!payload || !payload.id) return;
     appendStoredRollLog(payload);
     showRollToastPopover(payload);
+  });
+
+  // Show cards played by other players in the bottom-right card showcase
+  OBR.broadcast.onMessage(CARD_PLAY_BROADCAST_CHANNEL, (event) => {
+    const payload = event.data as PlayedCardPayload;
+    if (!payload || typeof payload.id !== "string" || !payload.card) return;
+    void showPlayedCardPopover(payload);
   });
 
   // GM receives automated combat/resource actions triggered by Players
