@@ -1283,7 +1283,7 @@ export const App: React.FC = () => {
                 </span>
               </div>
               <div className="settings-seg">
-                {(["medium", "large"] as CardPreviewSize[]).map((sz) => (
+                {(["small", "normal"] as CardPreviewSize[]).map((sz) => (
                   <button
                     key={sz}
                     type="button"
@@ -1293,7 +1293,7 @@ export const App: React.FC = () => {
                       setCardPreviewSize(sz);
                     }}
                   >
-                    {sz === "medium" ? "Medium" : "Large"}
+                    {sz === "small" ? "Small" : "Normal"}
                   </button>
                 ))}
               </div>

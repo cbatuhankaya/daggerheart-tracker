@@ -170,6 +170,33 @@ export async function openDiceTrayPopover(): Promise<void> {
   });
 }
 
+export async function repositionDiceTrayPopover(
+  vw: number,
+  vh: number
+): Promise<void> {
+  const height = Math.min(DICE_TRAY_HEIGHT, Math.max(360, vh - 36));
+  const width = Math.min(DICE_TRAY_WIDTH, Math.max(260, vw - 36));
+  try {
+    await OBR.popover.open({
+      id: DICE_TRAY_POPOVER_ID,
+      url: "/dice-tray.html",
+      width,
+      height,
+      anchorReference: "POSITION",
+      anchorPosition: {
+        left: Math.max(16, vw - 18),
+        top: 18,
+      },
+      anchorOrigin: { horizontal: "RIGHT", vertical: "TOP" },
+      transformOrigin: { horizontal: "RIGHT", vertical: "TOP" },
+      disableClickAway: true,
+      hidePaper: true,
+    });
+  } catch {
+    // Ignore if closed
+  }
+}
+
 export async function closeDiceTrayPopover(): Promise<void> {
   writeDiceTrayState("closed");
   writePendingDiceTrayRequest(null);

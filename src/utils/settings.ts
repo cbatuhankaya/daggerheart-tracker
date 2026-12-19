@@ -27,9 +27,9 @@ export function set3dDiceSoundEnabled(enabled: boolean): void {
 export function getCardPreviewSize(): CardPreviewSize {
   try {
     const raw = localStorage.getItem(CARD_PREVIEW_SIZE_KEY);
-    return raw === "medium" ? "medium" : "large";
+    return raw === "small" ? "small" : "normal";
   } catch {
-    return "large";
+    return "normal";
   }
 }
 

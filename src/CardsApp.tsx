@@ -37,9 +37,11 @@ import {
   closeCardPreviewPopover,
   closeCardsBarPopover,
   playAndBroadcastCard,
+  repositionCardsBarPopover,
   showCardPreviewPopover,
   writeCardsBarState,
 } from "./utils/cardsPopover";
+import { watchViewportChanges } from "./utils/viewportWatcher";
 import { makeId } from "./utils/dice";
 import { CardVisual } from "./components/CardVisual";
 
@@ -137,8 +139,10 @@ export const CardsApp: React.FC = () => {
   const [customText, setCustomText] = useState("");
 
   const lastSetHeightRef = useRef<number>(CARDS_BAR_NORMAL_HEIGHT);
+  const previewOpenTimerRef = useRef<number | null>(null);
   const previewCloseTimerRef = useRef<number | null>(null);
   const activePreviewCardIdRef = useRef<string | null>(null);
+  const isPointerDownRef = useRef<boolean>(false);
   const dockRef = useRef<HTMLDivElement | null>(null);
 
   // Pointer-based drag state (never triggers HTML5 drag so never conflicts with OBR map drop)
@@ -153,6 +157,13 @@ export const CardsApp: React.FC = () => {
     captureEl: HTMLElement;
   } | null>(null);
 
+  const cancelPreviewOpen = () => {
+    if (previewOpenTimerRef.current !== null) {
+      window.clearTimeout(previewOpenTimerRef.current);
+      previewOpenTimerRef.current = null;
+    }
+  };
+
   const cancelPreviewClose = () => {
     if (previewCloseTimerRef.current !== null) {
       window.clearTimeout(previewCloseTimerRef.current);
@@ -161,33 +172,50 @@ export const CardsApp: React.FC = () => {
   };
 
   const openHoverPreview = (card: CatalogCard) => {
-    if (drawer !== "none" || pointerDragRef.current) return;
+    if (drawer !== "none" || pointerDragRef.current || isPointerDownRef.current) {
+      return;
+    }
     cancelPreviewClose();
+    cancelPreviewOpen();
     if (activePreviewCardIdRef.current === card.id) return;
-    activePreviewCardIdRef.current = card.id;
-    void showCardPreviewPopover({
-      id: `${card.id}-${Date.now()}`,
-      card,
-      interactive: false,
-    });
+
+    const triggerOpen = () => {
+      previewOpenTimerRef.current = null;
+      if (drawer !== "none" || pointerDragRef.current || isPointerDownRef.current) {
+        return;
+      }
+      activePreviewCardIdRef.current = card.id;
+      void showCardPreviewPopover({
+        id: `${card.id}-${Date.now()}`,
+        card,
+        interactive: false,
+      });
+    };
+
+    // If a preview is already visible, swap cards instantly; otherwise wait 180ms so grab-to-drag never triggers hover
+    if (activePreviewCardIdRef.current !== null) {
+      triggerOpen();
+    } else {
+      previewOpenTimerRef.current = window.setTimeout(triggerOpen, 180);
+    }
   };
 
   const scheduleHoverPreviewClose = (cardId?: string) => {
+    cancelPreviewOpen();
     if (cardId && activePreviewCardIdRef.current !== cardId) return;
     cancelPreviewClose();
     previewCloseTimerRef.current = window.setTimeout(() => {
       previewCloseTimerRef.current = null;
       activePreviewCardIdRef.current = null;
       void closeCardPreviewPopover();
-    }, 150);
+    }, 140);
   };
 
   const closeHoverPreviewNow = () => {
+    cancelPreviewOpen();
     cancelPreviewClose();
-    if (activePreviewCardIdRef.current !== null) {
-      activePreviewCardIdRef.current = null;
-      void closeCardPreviewPopover();
-    }
+    activePreviewCardIdRef.current = null;
+    void closeCardPreviewPopover();
   };
 
   const openClickPreview = (card: CatalogCard) => {
@@ -205,6 +233,7 @@ export const CardsApp: React.FC = () => {
     let unsubMeta: (() => void) | null = null;
     let unsubReady: (() => void) | null = null;
     let unsubPlayer: (() => void) | null = null;
+    let unsubViewport: (() => void) | null = null;
 
     writeCardsBarState("open");
 
@@ -257,6 +286,10 @@ export const CardsApp: React.FC = () => {
         setIsGM(player.role === "GM");
         setPlayerName(player.name);
       });
+
+      unsubViewport = watchViewportChanges((vw, vh) => {
+        void repositionCardsBarPopover(vw, vh, lastSetHeightRef.current);
+      });
     });
 
     const handleStorage = (e: StorageEvent) => {
@@ -277,11 +310,13 @@ export const CardsApp: React.FC = () => {
     window.addEventListener("beforeunload", handleUnload);
 
     return () => {
+      cancelPreviewOpen();
       cancelPreviewClose();
       unsubItems?.();
       unsubMeta?.();
       unsubReady?.();
       unsubPlayer?.();
+      unsubViewport?.();
       window.removeEventListener("storage", handleStorage);
       window.removeEventListener("blur", handleBlur);
       window.removeEventListener("beforeunload", handleUnload);
@@ -602,6 +637,10 @@ export const CardsApp: React.FC = () => {
     const targetEl = e.target as HTMLElement | null;
     if (targetEl?.closest("button")) return;
 
+    // Immediately suppress and close any center hover preview the instant a card is grabbed
+    isPointerDownRef.current = true;
+    closeHoverPreviewNow();
+
     pendingDragRef.current = {
       zone,
       cardId,
@@ -624,6 +663,7 @@ export const CardsApp: React.FC = () => {
           // Ignore
         }
       }
+      isPointerDownRef.current = false;
       pendingDragRef.current = null;
       pointerDragRef.current = null;
       setPointerDrag(null);

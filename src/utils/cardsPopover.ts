@@ -245,16 +245,16 @@ export async function showCardPreviewPopover(
     if (seq !== previewRequestSeq) return;
 
     const sizePref = getCardPreviewSize();
-    const desiredHeight = sizePref === "medium" ? 490 : 610;
-    const maxHeight = Math.max(280, vh - 44);
+    const desiredHeight = sizePref === "small" ? 375 : 475;
+    const maxHeight = Math.min(Math.round(vh * 0.7), Math.max(240, vh - 84));
     const height = Math.min(desiredHeight, maxHeight);
-    const width = Math.min(Math.round((height * 5) / 7), Math.max(200, vw - 32));
+    const width = Math.min(Math.round((height * 5) / 7), Math.max(180, vw - 32));
 
     writeCardPreviewState("opening");
 
     await OBR.popover.open({
       id: CARD_PREVIEW_POPOVER_ID,
-      url: `/card-preview.html?id=${encodeURIComponent(payload.id)}`,
+      url: "/card-preview.html",
       width: width + 16,
       height: height + 16,
       anchorReference: "POSITION",
@@ -268,7 +268,7 @@ export async function showCardPreviewPopover(
       hidePaper: true,
     });
 
-    // If user hovered off while popover.open was in flight, close immediately
+    // If user hovered off or started dragging while popover.open was in flight, close immediately
     if (seq !== previewRequestSeq) {
       writeCardPreviewState("closed");
       await OBR.popover.close(CARD_PREVIEW_POPOVER_ID).catch(() => {});
@@ -282,9 +282,50 @@ export async function closeCardPreviewPopover(): Promise<void> {
   previewRequestSeq += 1;
   writeCardPreviewState("closed");
   try {
+    localStorage.removeItem(CARD_PREVIEW_PENDING_KEY);
+  } catch {
+    // Ignore
+  }
+  // Instantly hide any live preview iframe before OBR finishes closing the popover
+  void OBR.broadcast
+    .sendMessage(
+      CARD_PREVIEW_CHANNEL,
+      { id: `close-${Date.now()}`, close: true } satisfies CardPreviewPayload,
+      { destination: "LOCAL" }
+    )
+    .catch(() => {});
+  try {
     await OBR.popover.close(CARD_PREVIEW_POPOVER_ID);
   } catch {
     // Ignore if already closed
+  }
+}
+
+export async function repositionCardsBarPopover(
+  vw: number,
+  vh: number,
+  targetHeight: number
+): Promise<void> {
+  const width = Math.min(CARDS_BAR_WIDTH, Math.max(460, vw - 24));
+  const height = Math.min(targetHeight, Math.max(44, vh - 20));
+  try {
+    await OBR.popover.open({
+      id: CARDS_POPOVER_ID,
+      url: "/cards.html",
+      width,
+      height,
+      anchorReference: "POSITION",
+      anchorPosition: {
+        left: Math.round(vw / 2),
+        top: Math.max(24, vh - 8),
+      },
+      anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+      transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+      disableClickAway: true,
+      hidePaper: true,
+    });
+  } catch {
+    // Ignore if closed
   }
 }
 

@@ -49,9 +49,11 @@ import { is3dDiceSoundEnabled } from "./utils/settings";
 import {
   closeDiceTrayPopover,
   readPendingDiceTrayRequest,
+  repositionDiceTrayPopover,
   writeDiceTrayState,
   writePendingDiceTrayRequest,
 } from "./utils/diceTray";
+import { watchViewportChanges } from "./utils/viewportWatcher";
 
 import environmentHdr from "./dice3d/environment.hdr";
 import { AudioListenerProvider } from "./dice3d/audio/AudioListenerProvider";
@@ -605,8 +607,17 @@ export const DiceTrayApp: React.FC = () => {
       }
     };
     window.addEventListener("storage", onStorage);
+
+    let unsubViewport: (() => void) | null = null;
+    OBR.onReady(() => {
+      unsubViewport = watchViewportChanges((vw, vh) => {
+        void repositionDiceTrayPopover(vw, vh);
+      });
+    });
+
     return () => {
       window.removeEventListener("storage", onStorage);
+      unsubViewport?.();
     };
   }, []);
 

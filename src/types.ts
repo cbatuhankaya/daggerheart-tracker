@@ -461,8 +461,9 @@ export interface PlayedCardPayload {
 
 export interface CardPreviewPayload {
   id: string;
-  card: CatalogCard;
+  card?: CatalogCard;
   interactive?: boolean;
+  close?: boolean;
 }
 
 export interface SceneSettings {
@@ -470,7 +471,7 @@ export interface SceneSettings {
   showMapOverlays: boolean;
 }
 
-export type CardPreviewSize = "medium" | "large";
+export type CardPreviewSize = "small" | "normal";
 export type CardPlayPosition = "bottom-right" | "center";
 export type PopupDurationPreset = "short" | "normal" | "long";
 

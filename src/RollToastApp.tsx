@@ -13,9 +13,11 @@ import {
   clearToastQueueStorage,
   MAX_ACTIVE_TOASTS,
   readToastQueue,
+  TOAST_POPOVER_WIDTH,
   writeToastPopoverState,
 } from "./utils/rollToast";
 import { getPopupDurationMs } from "./utils/settings";
+import { watchViewportChanges } from "./utils/viewportWatcher";
 
 const FADE_OUT_MS = 280;
 const TICK_INTERVAL_MS = 100;
@@ -268,12 +270,38 @@ export const RollToastApp: React.FC = () => {
     writeToastPopoverState("open");
 
     let unsubToast: (() => void) | null = null;
+    let unsubViewport: (() => void) | null = null;
     OBR.onReady(async () => {
       try {
         viewportHeightRef.current = await OBR.viewport.getHeight();
       } catch {
         // Fallback stays at default
       }
+
+      unsubViewport = watchViewportChanges((vw, vh) => {
+        viewportHeightRef.current = vh;
+        const h = Math.max(
+          80,
+          Math.min(Math.max(160, vh - 36), lastHeightRef.current || 140)
+        );
+        void OBR.popover
+          .open({
+            id: ROLL_POPOVER_ID,
+            url: `${window.location.pathname}${window.location.search}`,
+            width: Math.min(TOAST_POPOVER_WIDTH, Math.max(260, vw - 24)),
+            height: h,
+            anchorReference: "POSITION",
+            anchorPosition: {
+              left: Math.max(16, vw - 18),
+              top: Math.max(16, vh - 18),
+            },
+            anchorOrigin: { horizontal: "RIGHT", vertical: "BOTTOM" },
+            transformOrigin: { horizontal: "RIGHT", vertical: "BOTTOM" },
+            disableClickAway: true,
+            hidePaper: true,
+          })
+          .catch(() => {});
+      });
 
       // Drain any rolls queued while OBR was initializing
       const lateQueued = readToastQueue();
@@ -328,6 +356,7 @@ export const RollToastApp: React.FC = () => {
       document.removeEventListener("mouseleave", clearAllHover);
       window.removeEventListener("blur", clearAllHover);
       unsubToast?.();
+      unsubViewport?.();
       for (const timer of exitTimersRef.current.values()) {
         window.clearTimeout(timer);
       }

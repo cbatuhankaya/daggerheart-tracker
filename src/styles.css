@@ -3975,6 +3975,11 @@ input[type="number"] {
   cursor: pointer;
 }
 
+.card-center-preview-shell.is-hover-only {
+  pointer-events: none;
+  cursor: default;
+}
+
 .card-center-preview-frame {
   position: relative;
   height: 100%;

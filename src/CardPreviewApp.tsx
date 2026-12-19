@@ -18,6 +18,7 @@ export const CardPreviewApp: React.FC = () => {
   );
 
   const handleClose = async () => {
+    setPayload(null);
     writeCardPreviewState("closed");
     try {
       await OBR.popover.close(CARD_PREVIEW_POPOVER_ID);
@@ -33,15 +34,22 @@ export const CardPreviewApp: React.FC = () => {
     OBR.onReady(() => {
       writeCardPreviewState("open");
       const pending = readPendingCardPreview();
-      if (pending) {
+      if (pending && pending.card) {
         setPayload((prev) => (prev?.id === pending.id ? prev : pending));
+      } else if (!pending) {
+        void handleClose();
+        return;
       }
 
       unsub = OBR.broadcast.onMessage(CARD_PREVIEW_CHANNEL, (event) => {
         const incoming = event.data as CardPreviewPayload;
-        if (!incoming || typeof incoming.id !== "string" || !incoming.card) {
+        if (!incoming || typeof incoming.id !== "string") return;
+
+        if (incoming.close || !incoming.card) {
+          void handleClose();
           return;
         }
+
         setPayload(incoming);
         void OBR.broadcast
           .sendMessage(
@@ -73,13 +81,15 @@ export const CardPreviewApp: React.FC = () => {
     };
   }, []);
 
-  if (!payload) return null;
+  if (!payload || !payload.card) return null;
 
   return (
     <div
-      className="card-center-preview-shell"
+      className={`card-center-preview-shell ${
+        payload.interactive ? "is-interactive" : "is-hover-only"
+      }`}
       onClick={() => void handleClose()}
-      title="Click to close preview"
+      title={payload.interactive ? "Click to close preview" : undefined}
     >
       <div className="card-center-preview-frame">
         <CardVisual card={payload.card} lazy={false} />
