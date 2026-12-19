@@ -162,7 +162,7 @@ export async function applyGameActionAsGM(
   if (action.targetDamages && action.targetDamages.length > 0) {
     const lossById = new Map<string, number>();
     for (const d of action.targetDamages) {
-      if (d.hpLost > 0) {
+      if (d.hpLost !== 0) {
         lossById.set(d.tokenId, (lossById.get(d.tokenId) ?? 0) + d.hpLost);
       }
     }
@@ -174,12 +174,15 @@ export async function applyGameActionAsGM(
             | DaggerheartStats
             | undefined;
           const loss = lossById.get(item.id) ?? 0;
-          if (!existing || loss <= 0) continue;
+          if (!existing || loss === 0) continue;
           item.metadata[STATS_METADATA_KEY] = normalizeStats({
             ...existing,
             hp: {
               ...existing.hp,
-              current: Math.max(0, existing.hp.current - loss),
+              current: Math.max(
+                0,
+                Math.min(existing.hp.max, existing.hp.current - loss)
+              ),
             },
           });
         }

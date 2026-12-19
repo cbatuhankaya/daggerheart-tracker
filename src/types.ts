@@ -212,7 +212,7 @@ export interface GameActionPayload {
   dmFear?: { delta: number };
 }
 
-export type Dice3DStyle = "IRON" | "GALAXY" | "SUNRISE" | "SUNSET";
+export type Dice3DStyle = "IRON" | "GALAXY" | "GEMSTONE" | "SUNRISE" | "SUNSET";
 export type Dice3DType = "D4" | "D6" | "D8" | "D10" | "D12" | "D20" | "D100";
 export type StagedDieRole =
   | "hope"

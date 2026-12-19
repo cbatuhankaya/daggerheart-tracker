@@ -486,8 +486,8 @@ async function executeAttackOnTargets(
       const dice: StagedDieSpec[] = [];
       if (pending.attackSource === "pc") {
         dice.push(
-          { id: makeId(), type: "D12", style: "IRON", role: "hope" },
-          { id: makeId(), type: "D12", style: "GALAXY", role: "fear" }
+          { id: makeId(), type: "D12", style: "GALAXY", role: "hope" },
+          { id: makeId(), type: "D12", style: "GEMSTONE", role: "fear" }
         );
         if (pending.advantageMode === "adv") {
           dice.push({
@@ -513,7 +513,7 @@ async function executeAttackOnTargets(
           dice.push({
             id: makeId(),
             type: "D20",
-            style: "GALAXY",
+            style: "GEMSTONE",
             role: "d20",
           });
         }

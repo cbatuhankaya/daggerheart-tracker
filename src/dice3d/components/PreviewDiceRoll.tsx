@@ -1,11 +1,15 @@
 import * as THREE from "three";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Dice } from "./Dice";
 import { DiceThrower } from "../helpers/DiceThrower";
 import { DiceVector3 } from "../types/DiceVector3";
 import { DiceQuaternion } from "../types/DiceQuaternion";
 import { Die } from "../types/Die";
+import { WeightClass } from "../types/WeightClass";
+import { useAudioListener } from "../audio/AudioListenerProvider";
+import { getNextBuffer } from "../audio/getAudioBuffer";
+import { random } from "../helpers/random";
 
 function lerp(from: number, to: number, alpha: number): number {
   return from * (1 - alpha) + to * alpha;
@@ -19,6 +23,15 @@ export function PreviewDiceRoll({
   rollPressTime: number | null;
 }) {
   const [diceThrower] = useState(() => new DiceThrower());
+  const groupRef = useRef<THREE.Group>(null);
+  const listener = useAudioListener();
+
+  const diceWeight = useMemo<WeightClass>(() => {
+    if (dice.length > 0 && dice[0].style === "IRON") {
+      return "HEAVY";
+    }
+    return "MEDIUM";
+  }, [dice]);
 
   useEffect(() => {
     if (dice.length === 0) {
@@ -26,10 +39,46 @@ export function PreviewDiceRoll({
     }
   }, [dice.length, diceThrower]);
 
+  // Play shake sound when holding the roll button
+  useEffect(() => {
+    const group = groupRef.current;
+    if (group && rollPressTime && listener) {
+      let sound: THREE.PositionalAudio | undefined;
+      const timeout = window.setTimeout(() => {
+        const buffer = getNextBuffer(diceWeight, "SHAKE");
+        if (buffer && listener) {
+          sound = new THREE.PositionalAudio(listener);
+          sound.setBuffer(buffer);
+          sound.setRefDistance(3);
+          sound.setVolume(
+            diceWeight === "HEAVY" ? random(0.9, 1.1) : random(0.5, 0.65)
+          );
+          sound.setPlaybackRate(
+            diceWeight === "HEAVY" ? random(0.9, 1.1) : random(0.7, 0.9)
+          );
+          sound.setLoop(true);
+          sound.play();
+          group.add(sound);
+        }
+      }, 250);
+      return () => {
+        window.clearTimeout(timeout);
+        if (sound) {
+          try {
+            sound.stop();
+            group.remove(sound);
+          } catch {
+            // Ignore cleanup errors
+          }
+        }
+      };
+    }
+  }, [rollPressTime, listener, diceWeight]);
+
   if (dice.length === 0) return null;
 
   return (
-    <group position={[0, -0.8, 0]}>
+    <group ref={groupRef} position={[0, -0.8, 0]}>
       {dice.map((die, index) => {
         const dieThrow = diceThrower.getDiceThrow(index);
         return (

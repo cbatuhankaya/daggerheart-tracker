@@ -6,23 +6,28 @@ import { DiceTransform } from "../types/DiceTransform";
 import { Die } from "../types/Die";
 import { Dice } from "./Dice";
 import { PhysicsDice } from "./PhysicsDice";
+import { InteractiveDice } from "./InteractiveDice";
 
 export function DiceRoll({
   rollKey,
   dice,
   rollThrows,
+  fixedTransforms,
   finishedTransforms,
   onRollFinished,
+  onRerollDie,
 }: {
   rollKey: string;
   dice: Die[];
   rollThrows: Record<string, DiceThrow>;
+  fixedTransforms?: Record<string, DiceTransform | null>;
   finishedTransforms?: Record<string, DiceTransform>;
   onRollFinished?: (
     id: string,
     number: number,
     transform: DiceTransform
   ) => void;
+  onRerollDie?: (dieId: string, diceThrow: DiceThrow) => void;
 }) {
   const emptyCallback = useCallback(() => {}, []);
   const [paused, setPaused] = useState(true);
@@ -48,12 +53,13 @@ export function DiceRoll({
           const p = dieTransform.position;
           const r = dieTransform.rotation;
           return (
-            <Dice
+            <InteractiveDice
               key={die.id}
               userData={{ dieId: die.id }}
               die={die}
               position={[p.x, p.y, p.z]}
               quaternion={[r.x, r.y, r.z, r.w]}
+              onRerollDie={onRerollDie}
             />
           );
         })}
@@ -74,11 +80,13 @@ export function DiceRoll({
       {dice.map((die) => {
         const dieThrow = rollThrows[die.id];
         if (!dieThrow) return null;
+        const fixedTransform = fixedTransforms?.[die.id] ?? undefined;
         return (
           <PhysicsDice
             key={die.id}
             die={die}
             dieThrow={dieThrow}
+            fixedTransform={fixedTransform}
             onRollFinished={onRollFinished}
           >
             <Dice

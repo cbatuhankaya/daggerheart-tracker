@@ -9,8 +9,8 @@ import {
   DiceTrayRollRequest,
 } from "../types";
 
-export const DICE_TRAY_WIDTH = 324;
-export const DICE_TRAY_HEIGHT = 500;
+export const DICE_TRAY_WIDTH = 382;
+export const DICE_TRAY_HEIGHT = 600;
 const OPENING_GRACE_MS = 1400;
 const ACK_TIMEOUT_MS = 240;
 

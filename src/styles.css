@@ -2078,7 +2078,7 @@ input[type="number"] {
 }
 
 .dice-sidebar {
-  width: 72px;
+  width: 76px;
   flex-shrink: 0;
   background: #141824;
   border-right: 1px solid #262d3f;

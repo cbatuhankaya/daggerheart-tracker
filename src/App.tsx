@@ -916,8 +916,8 @@ export const App: React.FC = () => {
 
     if (dice3dEnabled) {
       const dice: StagedDieSpec[] = [
-        { id: makeId(), type: "D12", style: "IRON", role: "hope" },
-        { id: makeId(), type: "D12", style: "GALAXY", role: "fear" },
+        { id: makeId(), type: "D12", style: "GALAXY", role: "hope" },
+        { id: makeId(), type: "D12", style: "GEMSTONE", role: "fear" },
       ];
       if (currentAdv === "adv") {
         dice.push({ id: makeId(), type: "D6", style: "SUNRISE", role: "adv" });

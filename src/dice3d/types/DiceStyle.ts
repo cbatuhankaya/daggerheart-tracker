@@ -1,1 +1,1 @@
-export type DiceStyle = "IRON" | "GALAXY" | "SUNRISE" | "SUNSET";
+export type DiceStyle = "IRON" | "GALAXY" | "GEMSTONE" | "SUNRISE" | "SUNSET";

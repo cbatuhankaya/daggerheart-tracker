@@ -52,14 +52,15 @@ import {
 } from "./utils/diceTray";
 
 import environmentHdr from "./dice3d/environment.hdr";
+import { AudioListenerProvider } from "./dice3d/audio/AudioListenerProvider";
 import { Tray } from "./dice3d/components/Tray";
 import { PreviewDiceRoll } from "./dice3d/components/PreviewDiceRoll";
 import { DiceRoll } from "./dice3d/components/DiceRoll";
 import { getRandomDiceThrow } from "./dice3d/helpers/DiceThrower";
 import { DiceThrow } from "./dice3d/types/DiceThrow";
 import { DiceTransform } from "./dice3d/types/DiceTransform";
-import * as ironPreviews from "./dice3d/previews/iron";
 import * as galaxyPreviews from "./dice3d/previews/galaxy";
+import * as gemstonePreviews from "./dice3d/previews/gemstone";
 
 interface SidebarPreset {
   id: string;
@@ -69,12 +70,21 @@ interface SidebarPreset {
   weaponName: string;
 }
 
+interface AppliedRollEffects {
+  hpLossByToken: Record<string, number>;
+  pcHopeTokenId?: string;
+  pcHopeDelta: number;
+  dmFearDelta: number;
+}
+
 interface ActiveRollState {
   rollKey: string;
+  sessionId: string;
   dice: StagedDieSpec[];
   throws: Record<string, DiceThrow>;
   values: Record<string, number | null>;
   transforms: Record<string, DiceTransform | null>;
+  fixedTransforms?: Record<string, DiceTransform | null>;
   request: DiceTrayRollRequest | null;
   presetMeta: {
     characterName: string;
@@ -102,9 +112,9 @@ const SIDEBAR_DICE: DicePickerItem[] = [
     badge: "H",
     badgeTone: "hope",
     type: "D12",
-    style: "IRON",
+    style: "GALAXY",
     role: "hope",
-    preview: ironPreviews.D12,
+    preview: galaxyPreviews.D12,
   },
   {
     key: "fear-d12",
@@ -112,57 +122,57 @@ const SIDEBAR_DICE: DicePickerItem[] = [
     badge: "F",
     badgeTone: "fear",
     type: "D12",
-    style: "GALAXY",
+    style: "GEMSTONE",
     role: "fear",
-    preview: galaxyPreviews.D12,
+    preview: gemstonePreviews.D12,
   },
   {
     key: "d4",
     label: "d4",
     type: "D4",
-    style: "IRON",
+    style: "GALAXY",
     role: "generic",
-    preview: ironPreviews.D4,
+    preview: galaxyPreviews.D4,
   },
   {
     key: "d6",
     label: "d6",
     type: "D6",
-    style: "IRON",
+    style: "GALAXY",
     role: "generic",
-    preview: ironPreviews.D6,
+    preview: galaxyPreviews.D6,
   },
   {
     key: "d8",
     label: "d8",
     type: "D8",
-    style: "IRON",
+    style: "GALAXY",
     role: "generic",
-    preview: ironPreviews.D8,
+    preview: galaxyPreviews.D8,
   },
   {
     key: "d10",
     label: "d10",
     type: "D10",
-    style: "IRON",
+    style: "GALAXY",
     role: "generic",
-    preview: ironPreviews.D10,
+    preview: galaxyPreviews.D10,
   },
   {
     key: "d20",
     label: "d20",
     type: "D20",
-    style: "IRON",
+    style: "GALAXY",
     role: "generic",
-    preview: ironPreviews.D20,
+    preview: galaxyPreviews.D20,
   },
   {
     key: "d100",
     label: "d100",
     type: "D100",
-    style: "IRON",
+    style: "GALAXY",
     role: "generic",
-    preview: ironPreviews.D100,
+    preview: galaxyPreviews.D100,
   },
 ];
 
@@ -240,6 +250,52 @@ function summarizeResultBanner(roll: RollPayload): {
   };
 }
 
+function buildDeltaGameAction(
+  prev: AppliedRollEffects | null,
+  next: AppliedRollEffects
+): { action: GameActionPayload; hasChanges: boolean } {
+  const action: GameActionPayload = { actionId: makeId() };
+  let hasChanges = false;
+
+  const allTokenIds = new Set<string>([
+    ...Object.keys(prev?.hpLossByToken ?? {}),
+    ...Object.keys(next.hpLossByToken),
+  ]);
+  const targetDamages: Array<{ tokenId: string; hpLost: number }> = [];
+  for (const tokenId of allTokenIds) {
+    const prevLoss = prev?.hpLossByToken[tokenId] ?? 0;
+    const nextLoss = next.hpLossByToken[tokenId] ?? 0;
+    const deltaLoss = nextLoss - prevLoss;
+    if (deltaLoss !== 0) {
+      targetDamages.push({ tokenId, hpLost: deltaLoss });
+    }
+  }
+  if (targetDamages.length > 0) {
+    action.targetDamages = targetDamages;
+    hasChanges = true;
+  }
+
+  const prevHopeDelta = prev?.pcHopeDelta ?? 0;
+  const nextHopeDelta = next.pcHopeDelta;
+  const hopeTokenId = next.pcHopeTokenId ?? prev?.pcHopeTokenId;
+  if (hopeTokenId && nextHopeDelta - prevHopeDelta !== 0) {
+    action.pcHope = {
+      tokenId: hopeTokenId,
+      delta: nextHopeDelta - prevHopeDelta,
+    };
+    hasChanges = true;
+  }
+
+  const prevFearDelta = prev?.dmFearDelta ?? 0;
+  const nextFearDelta = next.dmFearDelta;
+  if (nextFearDelta - prevFearDelta !== 0) {
+    action.dmFear = { delta: nextFearDelta - prevFearDelta };
+    hasChanges = true;
+  }
+
+  return { action, hasChanges };
+}
+
 export const DiceTrayApp: React.FC = () => {
   const [isGM, setIsGM] = useState(false);
   const [playerName, setPlayerName] = useState("Player");
@@ -260,6 +316,8 @@ export const DiceTrayApp: React.FC = () => {
 
   const handledRequestIdsRef = useRef<Set<string>>(new Set());
   const completedRollKeyRef = useRef<string | null>(null);
+  // Tracks applied HP/Hope/Fear per roll session so individual drag-rerolls apply exact deltas
+  const appliedBySessionRef = useRef<Map<string, AppliedRollEffects>>(new Map());
 
   const pcs = useMemo(
     () => characters.filter((c) => c.stats.type === "pc"),
@@ -271,7 +329,6 @@ export const DiceTrayApp: React.FC = () => {
     [pcs, selectedPcId]
   );
 
-  // Build quick formula presets for the left sidebar from selected PC weapons (or GM attacks)
   const sidebarPresets = useMemo<SidebarPreset[]>(() => {
     if (activePc && activePc.stats.weapons.length > 0) {
       return activePc.stats.weapons.slice(0, 6).map((w) => ({
@@ -291,7 +348,6 @@ export const DiceTrayApp: React.FC = () => {
         weaponName: "GM Attack",
       }));
     }
-    // If no PC explicitly selected yet, show first PC's weapons if any
     if (!activePc && pcs.length > 0 && pcs[0].stats.weapons.length > 0) {
       return pcs[0].stats.weapons.slice(0, 6).map((w) => ({
         id: `pc0-w-${w.id}`,
@@ -367,7 +423,6 @@ export const DiceTrayApp: React.FC = () => {
         setPlayerColor(player.color);
       });
 
-      // Drain any request written during OBR initialization
       const lateReq = readPendingDiceTrayRequest();
       if (lateReq) {
         acceptStagedRequest(lateReq);
@@ -410,7 +465,6 @@ export const DiceTrayApp: React.FC = () => {
     };
   }, [acceptStagedRequest]);
 
-  // Clear pointer press if released outside button
   useEffect(() => {
     if (rollPressTime === null) return;
     const handleUp = () => setRollPressTime(null);
@@ -435,8 +489,8 @@ export const DiceTrayApp: React.FC = () => {
     setStagedRequest(null);
     setStagedPresetMeta(null);
     setStagedDice([
-      { id: makeId(), type: "D12", style: "IRON", role: "hope" },
-      { id: makeId(), type: "D12", style: "GALAXY", role: "fear" },
+      { id: makeId(), type: "D12", style: "GALAXY", role: "hope" },
+      { id: makeId(), type: "D12", style: "GEMSTONE", role: "fear" },
     ]);
   };
 
@@ -539,7 +593,7 @@ export const DiceTrayApp: React.FC = () => {
     ).length;
   };
 
-  // Trigger physical 3D throw
+  // Trigger a fresh full physical 3D throw
   const launchPhysicsRoll = useCallback(
     (
       diceToRoll: StagedDieSpec[],
@@ -549,7 +603,6 @@ export const DiceTrayApp: React.FC = () => {
     ) => {
       if (diceToRoll.length === 0) return;
 
-      // Fresh IDs per throw so Rapier creates clean rigid bodies
       const pairMap = new Map<string, string>();
       const clonedDice = diceToRoll.map((d) => {
         let nextPairId = d.pairId;
@@ -575,12 +628,14 @@ export const DiceTrayApp: React.FC = () => {
         transforms[die.id] = null;
       }
 
+      const sessionId = makeId();
       setLastResult(null);
       setStagedDice([]);
       setStagedRequest(null);
       setStagedPresetMeta(null);
       setActiveRoll({
         rollKey: makeId(),
+        sessionId,
         dice: clonedDice,
         throws,
         values,
@@ -588,6 +643,54 @@ export const DiceTrayApp: React.FC = () => {
         request,
         presetMeta,
       });
+    },
+    []
+  );
+
+  // Drag-to-reroll a single settled die while keeping all other dice locked in place!
+  const handleRerollSingleDie = useCallback(
+    (dieId: string, manualThrow: DiceThrow) => {
+      setActiveRoll((prev) => {
+        if (!prev) return prev;
+        const target = prev.dice.find((d) => d.id === dieId);
+        if (!target) return prev;
+
+        // If dragging one half of a D100 pair, reroll only the dragged die (keeping its pairId)
+        const newId = makeId();
+        const nextDice = prev.dice.map((d) =>
+          d.id === dieId ? { ...d, id: newId } : d
+        );
+
+        const nextValues: Record<string, number | null> = {};
+        const nextTransforms: Record<string, DiceTransform | null> = {};
+        const nextFixedTransforms: Record<string, DiceTransform | null> = {};
+        const nextThrows: Record<string, DiceThrow> = {};
+
+        for (const d of prev.dice) {
+          if (d.id === dieId) {
+            nextValues[newId] = null;
+            nextTransforms[newId] = null;
+            nextFixedTransforms[newId] = null;
+            nextThrows[newId] = manualThrow;
+          } else {
+            nextValues[d.id] = prev.values[d.id] ?? null;
+            nextTransforms[d.id] = prev.transforms[d.id] ?? null;
+            nextFixedTransforms[d.id] = prev.transforms[d.id] ?? null;
+            nextThrows[d.id] = prev.throws[d.id] ?? getRandomDiceThrow();
+          }
+        }
+
+        return {
+          ...prev,
+          rollKey: makeId(),
+          dice: nextDice,
+          values: nextValues,
+          transforms: nextTransforms,
+          fixedTransforms: nextFixedTransforms,
+          throws: nextThrows,
+        };
+      });
+      setLastResult(null);
     },
     []
   );
@@ -633,7 +736,7 @@ export const DiceTrayApp: React.FC = () => {
     return vals.length > 0 && vals.every((v) => v !== null);
   }, [activeRoll]);
 
-  // Publish roll outcome to Tracker, Game State (HP/Hope/Fear), Roll Toast, Roll Log, and Remote Players
+  // Publish roll outcome (and exact delta updates on single-die drag-reroll)
   useEffect(() => {
     if (!activeRoll || !allValuesReady) return;
     if (completedRollKeyRef.current === activeRoll.rollKey) return;
@@ -646,8 +749,11 @@ export const DiceTrayApp: React.FC = () => {
 
     void (async () => {
       let payload: RollPayload | null = null;
-      const action: GameActionPayload = { actionId: makeId() };
-      let shouldDispatchAction = false;
+      const desiredEffects: AppliedRollEffects = {
+        hpLossByToken: {},
+        pcHopeDelta: 0,
+        dmFearDelta: 0,
+      };
 
       const req = activeRoll.request;
       const dice = activeRoll.dice;
@@ -679,11 +785,10 @@ export const DiceTrayApp: React.FC = () => {
         });
 
         if (dualityPayload.hopeAdded && req.characterTokenId) {
-          action.pcHope = { tokenId: req.characterTokenId, delta: 1 };
-          shouldDispatchAction = true;
+          desiredEffects.pcHopeTokenId = req.characterTokenId;
+          desiredEffects.pcHopeDelta = 1;
         } else if (dualityPayload.fearAdded) {
-          action.dmFear = { delta: 1 };
-          shouldDispatchAction = true;
+          desiredEffects.dmFearDelta = 1;
         }
 
         payload = dualityPayload;
@@ -735,19 +840,17 @@ export const DiceTrayApp: React.FC = () => {
             isSecret: req.isSecret,
           });
 
-          const targetDamages = attackPayload.targets
-            .filter((t) => t.isHit && (t.hpLost ?? 0) > 0)
-            .map((t) => ({ tokenId: t.tokenId, hpLost: t.hpLost! }));
-          if (targetDamages.length > 0) {
-            action.targetDamages = targetDamages;
-            shouldDispatchAction = true;
+          for (const t of attackPayload.targets) {
+            if (t.isHit && (t.hpLost ?? 0) > 0) {
+              desiredEffects.hpLossByToken[t.tokenId] =
+                (desiredEffects.hpLossByToken[t.tokenId] ?? 0) + t.hpLost!;
+            }
           }
           if (attackPayload.hopeAdded && req.attackerTokenId) {
-            action.pcHope = { tokenId: req.attackerTokenId, delta: 1 };
-            shouldDispatchAction = true;
+            desiredEffects.pcHopeTokenId = req.attackerTokenId;
+            desiredEffects.pcHopeDelta = 1;
           } else if (attackPayload.fearAdded) {
-            action.dmFear = { delta: 1 };
-            shouldDispatchAction = true;
+            desiredEffects.dmFearDelta = 1;
           }
 
           try {
@@ -775,12 +878,11 @@ export const DiceTrayApp: React.FC = () => {
             isSecret: req.isSecret,
           });
 
-          const targetDamages = attackPayload.targets
-            .filter((t) => t.isHit && (t.hpLost ?? 0) > 0)
-            .map((t) => ({ tokenId: t.tokenId, hpLost: t.hpLost! }));
-          if (targetDamages.length > 0) {
-            action.targetDamages = targetDamages;
-            shouldDispatchAction = true;
+          for (const t of attackPayload.targets) {
+            if (t.isHit && (t.hpLost ?? 0) > 0) {
+              desiredEffects.hpLossByToken[t.tokenId] =
+                (desiredEffects.hpLossByToken[t.tokenId] ?? 0) + t.hpLost!;
+            }
           }
 
           try {
@@ -791,7 +893,6 @@ export const DiceTrayApp: React.FC = () => {
           payload = attackPayload;
         }
       } else if (activeRoll.presetMeta) {
-        // Sidebar weapon preset roll
         const meta = activeRoll.presetMeta;
         const resolved = resolveFormulaFrom3DValues(
           meta.terms,
@@ -812,7 +913,6 @@ export const DiceTrayApp: React.FC = () => {
           isSecret: false,
         };
       } else {
-        // Free roll directly from 3D tray sidebar: auto-detect Hope + Fear Duality!
         const hopeDice = dice.filter((d) => d.role === "hope" && d.type === "D12");
         const fearDice = dice.filter((d) => d.role === "fear" && d.type === "D12");
         const otherDice = dice.filter(
@@ -839,20 +939,17 @@ export const DiceTrayApp: React.FC = () => {
             hasTrackedPc: Boolean(activePc),
           });
           if (dualityPayload.hopeAdded && activePc) {
-            action.pcHope = { tokenId: activePc.tokenId, delta: 1 };
-            shouldDispatchAction = true;
+            desiredEffects.pcHopeTokenId = activePc.tokenId;
+            desiredEffects.pcHopeDelta = 1;
           } else if (dualityPayload.fearAdded) {
-            action.dmFear = { delta: 1 };
-            shouldDispatchAction = true;
+            desiredEffects.dmFearDelta = 1;
           }
           payload = dualityPayload;
         } else {
-          // Generic free dice roll (group by die type cleanly)
           const terms: DiceTermResult[] = [];
           const formulaParts: string[] = [];
           let total = 0;
 
-          // Handle D100 pairs first
           const tensDice = dice.filter((d) => d.type === "D100" && d.isTensDie);
           if (tensDice.length > 0) {
             const rolls: number[] = [];
@@ -875,7 +972,6 @@ export const DiceTrayApp: React.FC = () => {
             });
           }
 
-          // Group remaining non-paired dice by type
           const byType = new Map<Dice3DType, number[]>();
           for (const d of dice) {
             if (d.pairId) continue;
@@ -913,7 +1009,20 @@ export const DiceTrayApp: React.FC = () => {
 
       setLastResult(payload);
 
-      if (shouldDispatchAction) {
+      // Compute exact delta against any previously applied effects for this roll session
+      const prevApplied =
+        appliedBySessionRef.current.get(activeRoll.sessionId) ?? null;
+      const { action, hasChanges } = buildDeltaGameAction(
+        prevApplied,
+        desiredEffects
+      );
+      appliedBySessionRef.current.set(activeRoll.sessionId, desiredEffects);
+      if (appliedBySessionRef.current.size > 40) {
+        const oldest = appliedBySessionRef.current.keys().next().value;
+        if (oldest) appliedBySessionRef.current.delete(oldest);
+      }
+
+      if (hasChanges) {
         await dispatchGameAction(action);
       }
 
@@ -951,7 +1060,7 @@ export const DiceTrayApp: React.FC = () => {
     [lastResult]
   );
 
-  const canRerollFinished =
+  const canRerollAllFinished =
     Boolean(activeRoll) &&
     allValuesReady &&
     activeRoll?.request?.kind !== "attack";
@@ -1024,42 +1133,46 @@ export const DiceTrayApp: React.FC = () => {
           fallback={<div className="dice-loading">Loading 3D Tray...</div>}
         >
           <Canvas frameloop="demand">
-            <Environment files={environmentHdr} />
-            <ContactShadows
-              resolution={256}
-              scale={[1, 2]}
-              position={[0, 0, 0]}
-              blur={0.5}
-              opacity={0.5}
-              far={1}
-              color="#222222"
-            />
-            <Tray />
-            {stagedDice.length > 0 && !activeRoll && (
-              <PreviewDiceRoll
-                dice={stagedDice}
-                rollPressTime={rollPressTime}
+            <AudioListenerProvider volume={1}>
+              <Environment files={environmentHdr} />
+              <ContactShadows
+                resolution={256}
+                scale={[1, 2]}
+                position={[0, 0, 0]}
+                blur={0.5}
+                opacity={0.5}
+                far={1}
+                color="#222222"
               />
-            )}
-            {activeRoll && (
-              <DiceRoll
-                rollKey={activeRoll.rollKey}
-                dice={activeRoll.dice}
-                rollThrows={activeRoll.throws}
-                finishedTransforms={finishedTransforms}
-                onRollFinished={handleDieFinished}
+              <Tray />
+              {stagedDice.length > 0 && !activeRoll && (
+                <PreviewDiceRoll
+                  dice={stagedDice}
+                  rollPressTime={rollPressTime}
+                />
+              )}
+              {activeRoll && (
+                <DiceRoll
+                  rollKey={activeRoll.rollKey}
+                  dice={activeRoll.dice}
+                  rollThrows={activeRoll.throws}
+                  fixedTransforms={activeRoll.fixedTransforms}
+                  finishedTransforms={finishedTransforms}
+                  onRollFinished={handleDieFinished}
+                  onRerollDie={handleRerollSingleDie}
+                />
+              )}
+              <PerspectiveCamera
+                makeDefault
+                fov={28}
+                position={[0, 4.3, 0]}
+                rotation={[-Math.PI / 2, 0, 0]}
               />
-            )}
-            <PerspectiveCamera
-              makeDefault
-              fov={28}
-              position={[0, 4.3, 0]}
-              rotation={[-Math.PI / 2, 0, 0]}
-            />
+            </AudioListenerProvider>
           </Canvas>
         </Suspense>
 
-        {/* Top Bar: Close Tray / Clear */}
+        {/* Top Bar: Staged Title / Result / Controls */}
         <div className="dice-tray-top-bar">
           {stagedTitle && !activeRoll && (
             <div className="dice-tray-stage-pill" title={stagedTitle}>
@@ -1077,11 +1190,11 @@ export const DiceTrayApp: React.FC = () => {
           )}
 
           <div className="dice-tray-top-actions">
-            {canRerollFinished && activeRoll && (
+            {canRerollAllFinished && activeRoll && (
               <button
                 type="button"
                 className="dice-tray-icon-btn"
-                title="Reroll"
+                title="Reroll All"
                 onClick={() =>
                   launchPhysicsRoll(
                     activeRoll.dice,
@@ -1115,7 +1228,7 @@ export const DiceTrayApp: React.FC = () => {
           </div>
         </div>
 
-        {/* Center Roll Trigger Overlay (staged dice wait for click/hold on -> button) */}
+        {/* Center Roll Trigger Overlay */}
         {stagedDice.length > 0 && !activeRoll && (
           <button
             type="button"
@@ -1133,10 +1246,15 @@ export const DiceTrayApp: React.FC = () => {
           </button>
         )}
 
-        {/* Subtle empty hint when tray is completely empty */}
+        {/* Helpful subtle hint */}
         {stagedDice.length === 0 && !activeRoll && (
           <div className="dice-tray-empty-hint">
             Pick dice or roll from Tracker
+          </div>
+        )}
+        {activeRoll && allValuesReady && (
+          <div className="dice-tray-empty-hint">
+            Drag any die to reroll it
           </div>
         )}
       </div>
