@@ -15,14 +15,15 @@ import {
   readToastQueue,
   writeToastPopoverState,
 } from "./utils/rollToast";
+import { getPopupDurationMs } from "./utils/settings";
 
-const TOAST_LIFETIME_MS = 7000;
 const FADE_OUT_MS = 280;
 const TICK_INTERVAL_MS = 100;
 
 interface ToastEntry {
   id: string;
   payload: RollPayload;
+  totalMs: number;
   remainingMs: number;
   phase: "visible" | "exiting";
   hovered: boolean;
@@ -168,10 +169,12 @@ export const RollToastApp: React.FC = () => {
     for (const payload of initial) {
       if (seenIdsRef.current.has(payload.id)) continue;
       seenIdsRef.current.add(payload.id);
+      const dur = getPopupDurationMs("roll");
       deduped.push({
         id: payload.id,
         payload,
-        remainingMs: TOAST_LIFETIME_MS,
+        totalMs: dur,
+        remainingMs: dur,
         phase: "visible",
         hovered: false,
       });
@@ -212,12 +215,14 @@ export const RollToastApp: React.FC = () => {
     writeToastPopoverState("open");
 
     setToasts((prev) => {
+      const dur = getPopupDurationMs("roll");
       const next: ToastEntry[] = [
         ...prev,
         {
           id: payload.id,
           payload,
-          remainingMs: TOAST_LIFETIME_MS,
+          totalMs: dur,
+          remainingMs: dur,
           phase: "visible",
           hovered: false,
         },
@@ -406,7 +411,7 @@ export const RollToastApp: React.FC = () => {
         const fromBottom = toasts.length - 1 - idx;
         const progressPct = Math.max(
           0,
-          Math.min(100, (entry.remainingMs / TOAST_LIFETIME_MS) * 100)
+          Math.min(100, (entry.remainingMs / Math.max(1, entry.totalMs)) * 100)
         );
         const isMultiAttack =
           roll.kind === "attack" &&

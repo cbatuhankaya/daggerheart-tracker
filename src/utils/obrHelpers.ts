@@ -5,6 +5,7 @@ import {
   CharacterCardDeck,
   CUSTOM_CARDS_METADATA_KEY,
   DaggerheartStats,
+  DEFAULT_SCENE_SETTINGS,
   FEAR_METADATA_KEY,
   FearState,
   GameActionPayload,
@@ -19,6 +20,8 @@ import {
   ORDER_METADATA_KEY,
   ROLL_LOG_STORAGE_KEY,
   RollPayload,
+  SCENE_SETTINGS_METADATA_KEY,
+  SceneSettings,
   STATS_METADATA_KEY,
 } from "../types";
 import { syncSingleTokenOverlay } from "./overlays";
@@ -335,5 +338,36 @@ export async function saveCustomCardsToScene(
   }));
   await OBR.scene.setMetadata({
     [CUSTOM_CARDS_METADATA_KEY]: cleaned,
+  });
+}
+
+// ==================== SCENE SETTINGS (GM-MANAGED) ====================
+
+export function readSceneSettingsFromMetadata(
+  metadata: Record<string, unknown>
+): SceneSettings {
+  const raw = metadata?.[SCENE_SETTINGS_METADATA_KEY];
+  if (!raw || typeof raw !== "object") {
+    return { ...DEFAULT_SCENE_SETTINGS };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    restMode: Boolean(obj.restMode),
+    showMapOverlays:
+      typeof obj.showMapOverlays === "boolean"
+        ? obj.showMapOverlays
+        : DEFAULT_SCENE_SETTINGS.showMapOverlays,
+  };
+}
+
+export async function saveSceneSettingsToScene(
+  next: SceneSettings
+): Promise<void> {
+  const safe: SceneSettings = {
+    restMode: Boolean(next.restMode),
+    showMapOverlays: Boolean(next.showMapOverlays),
+  };
+  await OBR.scene.setMetadata({
+    [SCENE_SETTINGS_METADATA_KEY]: safe,
   });
 }

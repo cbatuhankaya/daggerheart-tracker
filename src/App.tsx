@@ -2,9 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import OBR, { isImage, Item } from "@owlbear-rodeo/sdk";
 import {
   AdvantageMode,
+  CARD_PLAY_POSITION_KEY,
+  CARD_PREVIEW_SIZE_KEY,
+  CardPlayPosition,
+  CardPreviewSize,
   CARDS_BAR_STATE_KEY,
   DaggerheartStats,
+  DEFAULT_SCENE_SETTINGS,
   DICE_3D_ENABLED_KEY,
+  DICE_3D_SOUND_KEY,
   DiceTrayRollRequest,
   FearState,
   GameActionPayload,
@@ -16,8 +22,11 @@ import {
   normalizeStats,
   PENDING_ATTACK_STORAGE_KEY,
   PendingAttack,
+  POPUP_DURATION_KEY,
+  PopupDurationPreset,
   ROLL_BROADCAST_CHANNEL,
   RollPayload,
+  SceneSettings,
   SELECTED_PC_STORAGE_KEY,
   StagedDieSpec,
   START_ATTACK_CHANNEL,
@@ -36,11 +45,13 @@ import {
   readGmAttacksFromMetadata,
   readGroupsFromMetadata,
   readOrderFromMetadata,
+  readSceneSettingsFromMetadata,
   removeCharacterFromTracker,
   saveFearToScene,
   saveGmAttacksToScene,
   saveGroupsToScene,
   saveOrderToScene,
+  saveSceneSettingsToScene,
   updateCharacterStats,
 } from "./utils/obrHelpers";
 import {
@@ -66,6 +77,17 @@ import {
   isCardsBarReportedOpen,
   toggleCardsBarPopover,
 } from "./utils/cardsPopover";
+import {
+  getCardPlayPosition,
+  getCardPreviewSize,
+  getPopupDurationPreset,
+  is3dDiceSoundEnabled,
+  set3dDiceSoundEnabled,
+  setCardPlayPosition,
+  setCardPreviewSize,
+  setPopupDurationPreset,
+} from "./utils/settings";
+import { syncAllOverlays } from "./utils/overlays";
 import { CharacterCard } from "./components/CharacterCard";
 import { FearCard } from "./components/FearCard";
 import { GmAttacksCard } from "./components/GmAttacksCard";
@@ -185,6 +207,22 @@ export const App: React.FC = () => {
   const [cardsBarOpen, setCardsBarOpen] = useState<boolean>(
     isCardsBarReportedOpen
   );
+  const [showSettings, setShowSettings] = useState(false);
+  const [sceneSettings, setSceneSettings] = useState<SceneSettings>(
+    DEFAULT_SCENE_SETTINGS
+  );
+  const [diceSoundEnabled, setDiceSoundEnabledState] = useState<boolean>(
+    is3dDiceSoundEnabled
+  );
+  const [cardPreviewSize, setCardPreviewSizeState] = useState<CardPreviewSize>(
+    getCardPreviewSize
+  );
+  const [cardPlayPos, setCardPlayPosState] = useState<CardPlayPosition>(
+    getCardPlayPosition
+  );
+  const [popupDuration, setPopupDurationState] = useState<PopupDurationPreset>(
+    getPopupDurationPreset
+  );
   const [rollLog, setRollLog] = useState<RollPayload[]>(loadStoredRollLog);
   const [showFullLog, setShowFullLog] = useState(false);
 
@@ -227,6 +265,14 @@ export const App: React.FC = () => {
         setCardsBarOpen(isCardsBarReportedOpen());
       } else if (e.key === SELECTED_PC_STORAGE_KEY && e.newValue !== null) {
         setSelectedPcId(e.newValue);
+      } else if (e.key === DICE_3D_SOUND_KEY) {
+        setDiceSoundEnabledState(is3dDiceSoundEnabled());
+      } else if (e.key === CARD_PREVIEW_SIZE_KEY) {
+        setCardPreviewSizeState(getCardPreviewSize());
+      } else if (e.key === CARD_PLAY_POSITION_KEY) {
+        setCardPlayPosState(getCardPlayPosition());
+      } else if (e.key === POPUP_DURATION_KEY) {
+        setPopupDurationState(getPopupDurationPreset());
       }
     };
 
@@ -271,6 +317,7 @@ export const App: React.FC = () => {
         setSceneOrder(readOrderFromMetadata(meta));
         setGmAttacks(readGmAttacksFromMetadata(meta));
         setFear(readFearFromMetadata(meta));
+        setSceneSettings(readSceneSettingsFromMetadata(meta));
       };
 
       if (ready) {
@@ -287,6 +334,7 @@ export const App: React.FC = () => {
           setSceneOrder([]);
           setGmAttacks([]);
           setFear({ current: 0, hidden: false });
+          setSceneSettings(DEFAULT_SCENE_SETTINGS);
         }
       });
 
@@ -299,6 +347,7 @@ export const App: React.FC = () => {
         setSceneOrder(readOrderFromMetadata(meta));
         setGmAttacks(readGmAttacksFromMetadata(meta));
         setFear(readFearFromMetadata(meta));
+        setSceneSettings(readSceneSettingsFromMetadata(meta));
       });
 
       unsubPlayer = OBR.player.onChange((player) => {
@@ -733,6 +782,16 @@ export const App: React.FC = () => {
     setCardsBarOpen(nextOpen);
   };
 
+  const handleUpdateSceneSettings = async (patch: Partial<SceneSettings>) => {
+    if (!isGM) return;
+    const next: SceneSettings = { ...sceneSettings, ...patch };
+    setSceneSettings(next);
+    await saveSceneSettingsToScene(next);
+    if ("showMapOverlays" in patch) {
+      await syncAllOverlays();
+    }
+  };
+
   const handleToggle3dDice = async () => {
     const next = !dice3dEnabled;
     setDice3dEnabledState(next);
@@ -1120,8 +1179,184 @@ export const App: React.FC = () => {
               {allNpcsHidden ? <EyeOffIcon /> : <EyeIcon />}
             </button>
           )}
+
+          <button
+            type="button"
+            className={`icon-btn ${showSettings ? "active-accent" : ""}`}
+            title="Settings"
+            onClick={() => setShowSettings((v) => !v)}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
         </div>
       </header>
+
+      {showSettings && (
+        <div className="settings-panel">
+          {isGM && (
+            <div className="settings-section">
+              <div className="settings-section-title">GM Scene Settings</div>
+              <div className="settings-row">
+                <div className="settings-info">
+                  <span className="settings-label">Rest Mode</span>
+                  <span className="settings-desc">
+                    Free Vault ↔ Loadout swaps for all PCs (0 Stress)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`settings-toggle ${sceneSettings.restMode ? "is-on" : ""}`}
+                  onClick={() =>
+                    void handleUpdateSceneSettings({
+                      restMode: !sceneSettings.restMode,
+                    })
+                  }
+                >
+                  {sceneSettings.restMode ? "ON" : "OFF"}
+                </button>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-info">
+                  <span className="settings-label">Map Stat Overlays</span>
+                  <span className="settings-desc">
+                    Show HP, Stress &amp; Defense bars on map tokens
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`settings-toggle ${
+                    sceneSettings.showMapOverlays ? "is-on" : ""
+                  }`}
+                  onClick={() =>
+                    void handleUpdateSceneSettings({
+                      showMapOverlays: !sceneSettings.showMapOverlays,
+                    })
+                  }
+                >
+                  {sceneSettings.showMapOverlays ? "ON" : "OFF"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="settings-section">
+            <div className="settings-section-title">Personal Settings</div>
+
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-label">3D Dice Sounds</span>
+                <span className="settings-desc">
+                  Audio effects inside the 3D dice tray
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`settings-toggle ${diceSoundEnabled ? "is-on" : ""}`}
+                onClick={() => {
+                  const next = !diceSoundEnabled;
+                  setDiceSoundEnabledState(next);
+                  set3dDiceSoundEnabled(next);
+                }}
+              >
+                {diceSoundEnabled ? "ON" : "OFF"}
+              </button>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-label">Card Preview Size</span>
+                <span className="settings-desc">
+                  Center card hover &amp; inspect zoom size
+                </span>
+              </div>
+              <div className="settings-seg">
+                {(["medium", "large"] as CardPreviewSize[]).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    className={cardPreviewSize === sz ? "active" : ""}
+                    onClick={() => {
+                      setCardPreviewSizeState(sz);
+                      setCardPreviewSize(sz);
+                    }}
+                  >
+                    {sz === "medium" ? "Medium" : "Large"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-label">Played Card Position</span>
+                <span className="settings-desc">
+                  Where played card popups appear on screen
+                </span>
+              </div>
+              <div className="settings-seg">
+                {(["bottom-right", "center"] as CardPlayPosition[]).map(
+                  (pos) => (
+                    <button
+                      key={pos}
+                      type="button"
+                      className={cardPlayPos === pos ? "active" : ""}
+                      onClick={() => {
+                        setCardPlayPosState(pos);
+                        setCardPlayPosition(pos);
+                      }}
+                    >
+                      {pos === "bottom-right" ? "Corner" : "Center"}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-label">Popup Duration</span>
+                <span className="settings-desc">
+                  How long roll &amp; played card popups stay visible
+                </span>
+              </div>
+              <div className="settings-seg">
+                {(["short", "normal", "long"] as PopupDurationPreset[]).map(
+                  (dur) => (
+                    <button
+                      key={dur}
+                      type="button"
+                      className={popupDuration === dur ? "active" : ""}
+                      onClick={() => {
+                        setPopupDurationState(dur);
+                        setPopupDurationPreset(dur);
+                      }}
+                    >
+                      {dur === "short"
+                        ? "Short"
+                        : dur === "normal"
+                        ? "Normal"
+                        : "Long"}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {pcs.length > 0 && (
         <div className="active-pc-strip">

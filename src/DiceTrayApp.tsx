@@ -4,6 +4,7 @@ import { Canvas } from "@react-three/fiber";
 import { ContactShadows, Environment, PerspectiveCamera } from "@react-three/drei";
 
 import {
+  DICE_3D_SOUND_KEY,
   DICE_TRAY_ACK_CHANNEL,
   DICE_TRAY_PENDING_KEY,
   DICE_TRAY_STAGE_CHANNEL,
@@ -44,6 +45,7 @@ import {
   readGmAttacksFromMetadata,
 } from "./utils/obrHelpers";
 import { showRollToastPopover } from "./utils/rollToast";
+import { is3dDiceSoundEnabled } from "./utils/settings";
 import {
   closeDiceTrayPopover,
   readPendingDiceTrayRequest,
@@ -298,6 +300,9 @@ function buildDeltaGameAction(
 
 export const DiceTrayApp: React.FC = () => {
   const [isGM, setIsGM] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(
+    is3dDiceSoundEnabled
+  );
   const [playerName, setPlayerName] = useState("Player");
   const [playerColor, setPlayerColor] = useState("#60a5fa");
   const [characters, setCharacters] = useState<TrackedCharacter[]>([]);
@@ -592,6 +597,18 @@ export const DiceTrayApp: React.FC = () => {
         !d.pairId
     ).length;
   };
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === DICE_3D_SOUND_KEY) {
+        setSoundEnabled(is3dDiceSoundEnabled());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
 
   // Trigger a fresh full physical 3D throw
   const launchPhysicsRoll = useCallback(
@@ -1133,7 +1150,7 @@ export const DiceTrayApp: React.FC = () => {
           fallback={<div className="dice-loading">Loading 3D Tray...</div>}
         >
           <Canvas frameloop="demand">
-            <AudioListenerProvider volume={1}>
+            <AudioListenerProvider volume={soundEnabled ? 1 : 0}>
               <Environment files={environmentHdr} />
               <ContactShadows
                 resolution={256}

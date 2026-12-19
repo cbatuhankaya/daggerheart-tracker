@@ -14,6 +14,7 @@ import {
   normalizeStats,
   OVERLAY_METADATA_KEY,
   OverlayMetadata,
+  SCENE_SETTINGS_METADATA_KEY,
   STATS_METADATA_KEY,
 } from "../types";
 
@@ -451,13 +452,30 @@ function itemsSignature(items: Item[]): string {
     .join(";");
 }
 
+async function areMapOverlaysEnabled(): Promise<boolean> {
+  try {
+    const meta = await OBR.scene.getMetadata();
+    const raw = meta?.[SCENE_SETTINGS_METADATA_KEY];
+    if (raw && typeof raw === "object") {
+      const obj = raw as Record<string, unknown>;
+      if (typeof obj.showMapOverlays === "boolean") {
+        return obj.showMapOverlays;
+      }
+    }
+  } catch {
+    // Fallback to enabled
+  }
+  return true;
+}
+
 export async function syncSingleTokenOverlay(tokenId: string): Promise<void> {
   const ready = await OBR.scene.isReady();
   if (!ready) return;
 
-  const [allItems, sceneDpi] = await Promise.all([
+  const [allItems, sceneDpi, overlaysEnabled] = await Promise.all([
     OBR.scene.items.getItems(),
     OBR.scene.grid.getDpi(),
+    areMapOverlaysEnabled(),
   ]);
 
   const token = allItems.find((i) => i.id === tokenId);
@@ -465,7 +483,7 @@ export async function syncSingleTokenOverlay(tokenId: string): Promise<void> {
     (i) => getOverlayMeta(i)?.parentId === tokenId
   );
 
-  if (!token || !isImage(token)) {
+  if (!overlaysEnabled || !token || !isImage(token)) {
     if (existingOverlays.length > 0) {
       await OBR.scene.items.deleteItems(existingOverlays.map((i) => i.id));
     }
@@ -512,10 +530,21 @@ export async function syncAllOverlays(sceneItems?: Item[]): Promise<void> {
   const ready = await OBR.scene.isReady();
   if (!ready) return;
 
-  const [items, sceneDpi] = await Promise.all([
+  const [items, sceneDpi, overlaysEnabled] = await Promise.all([
     sceneItems ? Promise.resolve(sceneItems) : OBR.scene.items.getItems(),
     OBR.scene.grid.getDpi(),
+    areMapOverlaysEnabled(),
   ]);
+
+  if (!overlaysEnabled) {
+    const allOverlayIds = items
+      .filter((item) => getOverlayMeta(item) !== null)
+      .map((item) => item.id);
+    if (allOverlayIds.length > 0) {
+      await OBR.scene.items.deleteItems(allOverlayIds);
+    }
+    return;
+  }
 
   const trackedTokens = new Map<
     string,

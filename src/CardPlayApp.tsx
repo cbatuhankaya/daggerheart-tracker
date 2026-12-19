@@ -10,16 +10,21 @@ import {
   readPendingPlayedCard,
   writeCardPlayState,
 } from "./utils/cardsPopover";
+import { getCardPlayPosition, getPopupDurationMs } from "./utils/settings";
 import { CardVisual } from "./components/CardVisual";
 
-const SHOWCASE_DURATION_MS = 8500;
 const TICK_MS = 100;
 
 export const CardPlayApp: React.FC = () => {
   const [payload, setPayload] = useState<PlayedCardPayload | null>(() =>
     readPendingPlayedCard()
   );
-  const [remainingMs, setRemainingMs] = useState<number>(SHOWCASE_DURATION_MS);
+  const [totalMs, setTotalMs] = useState<number>(() =>
+    getPopupDurationMs("card")
+  );
+  const [remainingMs, setRemainingMs] = useState<number>(() =>
+    getPopupDurationMs("card")
+  );
   const [hovered, setHovered] = useState(false);
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -38,10 +43,10 @@ export const CardPlayApp: React.FC = () => {
 
   useEffect(() => {
     let unsubLocal: (() => void) | null = null;
-    writeCardPlayState("open");
+    writeCardPlayState("open", getCardPlayPosition());
 
     OBR.onReady(() => {
-      writeCardPlayState("open");
+      writeCardPlayState("open", getCardPlayPosition());
       const pending = readPendingPlayedCard();
       if (pending) {
         setPayload((prev) => (prev?.id === pending.id ? prev : pending));
@@ -52,10 +57,12 @@ export const CardPlayApp: React.FC = () => {
         if (!incoming || typeof incoming.id !== "string" || !incoming.card) {
           return;
         }
+        const nextDur = getPopupDurationMs("card");
         closingRef.current = false;
         setClosing(false);
         setPayload(incoming);
-        setRemainingMs(SHOWCASE_DURATION_MS);
+        setTotalMs(nextDur);
+        setRemainingMs(nextDur);
         void OBR.broadcast
           .sendMessage(
             CARD_PLAY_ACK_CHANNEL,
@@ -96,7 +103,7 @@ export const CardPlayApp: React.FC = () => {
 
   if (!payload) return null;
 
-  const pct = Math.max(0, Math.min(100, (remainingMs / SHOWCASE_DURATION_MS) * 100));
+  const pct = Math.max(0, Math.min(100, (remainingMs / Math.max(1, totalMs)) * 100));
 
   return (
     <div

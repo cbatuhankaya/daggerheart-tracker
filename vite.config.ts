@@ -19,6 +19,7 @@ export default defineConfig({
         diceTray: resolve(__dirname, "dice-tray.html"),
         cards: resolve(__dirname, "cards.html"),
         cardPlay: resolve(__dirname, "card-play.html"),
+        cardPreview: resolve(__dirname, "card-preview.html"),
       },
     },
   },

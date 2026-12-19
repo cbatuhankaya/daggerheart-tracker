@@ -7,10 +7,12 @@ import {
   CharacterCardDeck,
   createEmptyCardDeck,
   DaggerheartStats,
+  DEFAULT_SCENE_SETTINGS,
   isDaggerheartStats,
   normalizeStats,
   OwnedCardInstance,
   PlayedCardPayload,
+  SceneSettings,
   SELECTED_PC_STORAGE_KEY,
   STATS_METADATA_KEY,
 } from "./types";
@@ -23,17 +25,19 @@ import {
 import {
   readCardDeckFromItem,
   readCustomCardsFromMetadata,
+  readSceneSettingsFromMetadata,
   saveCustomCardsToScene,
   updateCharacterCardDeck,
   updateCharacterStats,
 } from "./utils/obrHelpers";
 import {
   CARDS_BAR_DRAWER_HEIGHT,
-  CARDS_BAR_HOVER_HEIGHT,
   CARDS_BAR_MINIMIZED_HEIGHT,
   CARDS_BAR_NORMAL_HEIGHT,
+  closeCardPreviewPopover,
   closeCardsBarPopover,
   playAndBroadcastCard,
+  showCardPreviewPopover,
   writeCardsBarState,
 } from "./utils/cardsPopover";
 import { makeId } from "./utils/dice";
@@ -47,12 +51,6 @@ interface TrackedPcWithDeck {
 
 type DrawerMode = "none" | "vault" | "catalog";
 type CatalogTab = "browse" | "custom";
-type DragZone = "core" | "loadout";
-
-interface DragState {
-  zone: DragZone;
-  cardId: string;
-}
 
 function extractPcsWithDecks(items: Item[]): TrackedPcWithDeck[] {
   const result: TrackedPcWithDeck[] = [];
@@ -94,25 +92,18 @@ export const CardsApp: React.FC = () => {
   const [playerName, setPlayerName] = useState("Player");
   const [pcs, setPcs] = useState<TrackedPcWithDeck[]>([]);
   const [customCards, setCustomCards] = useState<CatalogCard[]>([]);
+  const [sceneSettings, setSceneSettings] = useState<SceneSettings>(
+    DEFAULT_SCENE_SETTINGS
+  );
   const [activePcId, setActivePcId] = useState<string>(loadSelectedPcId);
 
   const [minimized, setMinimized] = useState(false);
   const [drawer, setDrawer] = useState<DrawerMode>("none");
   const [catalogTab, setCatalogTab] = useState<CatalogTab>("browse");
 
-  // Hover preview (full-size crisp card above the bar) + click-to-inspect inside drawers
-  const [hoveredCard, setHoveredCard] = useState<CatalogCard | null>(null);
-  const [inspectedCard, setInspectedCard] = useState<CatalogCard | null>(null);
-  const [hoverHeadroom, setHoverHeadroom] = useState(false);
-  const hoverShrinkTimerRef = useRef<number | null>(null);
-
-  // Drag & drop (reorder + drag-up to play)
-  const [dragState, setDragState] = useState<DragState | null>(null);
-  const [dragOverCardId, setDragOverCardId] = useState<string | null>(null);
-  const [playZoneHover, setPlayZoneHover] = useState(false);
-
   // Vault swap state (when loadout is full at 5/5)
   const [swapVaultCardId, setSwapVaultCardId] = useState<string | null>(null);
+  const [vaultNotice, setVaultNotice] = useState<string | null>(null);
 
   // Catalog filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -133,6 +124,55 @@ export const CardsApp: React.FC = () => {
   const [customText, setCustomText] = useState("");
 
   const lastSetHeightRef = useRef<number>(CARDS_BAR_NORMAL_HEIGHT);
+  const previewCloseTimerRef = useRef<number | null>(null);
+  const activePreviewCardIdRef = useRef<string | null>(null);
+
+  const cancelPreviewClose = () => {
+    if (previewCloseTimerRef.current !== null) {
+      window.clearTimeout(previewCloseTimerRef.current);
+      previewCloseTimerRef.current = null;
+    }
+  };
+
+  const openHoverPreview = (card: CatalogCard) => {
+    if (drawer !== "none") return;
+    cancelPreviewClose();
+    if (activePreviewCardIdRef.current === card.id) return;
+    activePreviewCardIdRef.current = card.id;
+    void showCardPreviewPopover({
+      id: `${card.id}-${Date.now()}`,
+      card,
+      interactive: false,
+    });
+  };
+
+  const scheduleHoverPreviewClose = (cardId?: string) => {
+    if (cardId && activePreviewCardIdRef.current !== cardId) return;
+    cancelPreviewClose();
+    previewCloseTimerRef.current = window.setTimeout(() => {
+      previewCloseTimerRef.current = null;
+      activePreviewCardIdRef.current = null;
+      void closeCardPreviewPopover();
+    }, 150);
+  };
+
+  const closeHoverPreviewNow = () => {
+    cancelPreviewClose();
+    if (activePreviewCardIdRef.current !== null) {
+      activePreviewCardIdRef.current = null;
+      void closeCardPreviewPopover();
+    }
+  };
+
+  const openClickPreview = (card: CatalogCard) => {
+    cancelPreviewClose();
+    activePreviewCardIdRef.current = null;
+    void showCardPreviewPopover({
+      id: `${card.id}-${Date.now()}`,
+      card,
+      interactive: true,
+    });
+  };
 
   useEffect(() => {
     let unsubItems: (() => void) | null = null;
@@ -160,6 +200,7 @@ export const CardsApp: React.FC = () => {
         ]);
         setPcs(extractPcsWithDecks(items));
         setCustomCards(readCustomCardsFromMetadata(meta));
+        setSceneSettings(readSceneSettingsFromMetadata(meta));
       };
 
       if (ready) {
@@ -173,6 +214,7 @@ export const CardsApp: React.FC = () => {
         } else {
           setPcs([]);
           setCustomCards([]);
+          setSceneSettings(DEFAULT_SCENE_SETTINGS);
         }
       });
 
@@ -182,6 +224,7 @@ export const CardsApp: React.FC = () => {
 
       unsubMeta = OBR.scene.onMetadataChange((meta) => {
         setCustomCards(readCustomCardsFromMetadata(meta));
+        setSceneSettings(readSceneSettingsFromMetadata(meta));
       });
 
       unsubPlayer = OBR.player.onChange((player) => {
@@ -195,19 +238,26 @@ export const CardsApp: React.FC = () => {
         setActivePcId(e.newValue);
       }
     };
+    const handleBlur = () => {
+      scheduleHoverPreviewClose();
+    };
     const handleUnload = () => {
       writeCardsBarState("closed");
+      void closeCardPreviewPopover();
     };
 
     window.addEventListener("storage", handleStorage);
+    window.addEventListener("blur", handleBlur);
     window.addEventListener("beforeunload", handleUnload);
 
     return () => {
+      cancelPreviewClose();
       unsubItems?.();
       unsubMeta?.();
       unsubReady?.();
       unsubPlayer?.();
       window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("blur", handleBlur);
       window.removeEventListener("beforeunload", handleUnload);
       writeCardsBarState("closed");
     };
@@ -225,6 +275,10 @@ export const CardsApp: React.FC = () => {
     return pcs.findIndex((p) => p.tokenId === activePc.tokenId);
   }, [pcs, activePc]);
 
+  const freeStressSlots = activePc
+    ? Math.max(0, activePc.stats.stress.max - activePc.stats.stress.current)
+    : 0;
+
   // Combined card lookup map (official 270 + scene custom cards)
   const allCards = useMemo<CatalogCard[]>(
     () => [...customCards, ...OFFICIAL_CARDS],
@@ -239,34 +293,12 @@ export const CardsApp: React.FC = () => {
     return map;
   }, [customCards]);
 
-  // Manage smooth hover headroom so popover doesn't flicker when moving between cards
-  useEffect(() => {
-    if (hoverShrinkTimerRef.current !== null) {
-      window.clearTimeout(hoverShrinkTimerRef.current);
-      hoverShrinkTimerRef.current = null;
-    }
-    if (hoveredCard || dragState) {
-      setHoverHeadroom(true);
-    } else {
-      hoverShrinkTimerRef.current = window.setTimeout(() => {
-        setHoverHeadroom(false);
-      }, 180);
-    }
-    return () => {
-      if (hoverShrinkTimerRef.current !== null) {
-        window.clearTimeout(hoverShrinkTimerRef.current);
-      }
-    };
-  }, [hoveredCard, dragState]);
-
-  // Dynamic OBR popover height so map clicks are never blocked
+  // Dynamic OBR popover height (rock-steady on hover; grows only when Vault/Catalog drawer opens)
   useEffect(() => {
     const targetHeight = minimized
       ? CARDS_BAR_MINIMIZED_HEIGHT
       : drawer !== "none"
       ? CARDS_BAR_DRAWER_HEIGHT
-      : hoverHeadroom
-      ? CARDS_BAR_HOVER_HEIGHT
       : CARDS_BAR_NORMAL_HEIGHT;
 
     if (lastSetHeightRef.current === targetHeight) return;
@@ -281,13 +313,21 @@ export const CardsApp: React.FC = () => {
         // Ignore if popover not mounted yet
       }
     })();
-  }, [minimized, drawer, hoverHeadroom]);
+  }, [minimized, drawer]);
+
+  // Auto-clear vault notice after 3.5s
+  useEffect(() => {
+    if (!vaultNotice) return;
+    const t = window.setTimeout(() => setVaultNotice(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [vaultNotice]);
 
   const deck = activePc?.deck ?? createEmptyCardDeck();
 
   const handleSelectActivePc = (tokenId: string) => {
     setActivePcId(tokenId);
     setSwapVaultCardId(null);
+    setVaultNotice(null);
     saveSelectedPcId(tokenId);
   };
 
@@ -297,12 +337,20 @@ export const CardsApp: React.FC = () => {
     handleSelectActivePc(pcs[nextIdx].tokenId);
   };
 
-  const toggleDrawer = (target: DrawerMode) => {
+  const openDrawer = (target: DrawerMode) => {
+    closeHoverPreviewNow();
     setMinimized(false);
     setSwapVaultCardId(null);
-    setHoveredCard(null);
-    setInspectedCard(null);
-    setDrawer((prev) => (prev === target ? "none" : target));
+    setVaultNotice(null);
+    setDrawer(target);
+  };
+
+  const toggleVaultDrawer = () => {
+    if (drawer === "vault") {
+      openDrawer("none");
+    } else {
+      openDrawer("vault");
+    }
   };
 
   // ==================== DECK MUTATIONS ====================
@@ -326,7 +374,6 @@ export const CardsApp: React.FC = () => {
     };
 
     await mutateDeck((cur) => {
-      // Remove from other piles first to avoid duplicates
       const core = cur.core.filter((c) => c.cardId !== card.id);
       const loadout = cur.loadout.filter((c) => c.cardId !== card.id);
       const vault = cur.vault.filter((c) => c.cardId !== card.id);
@@ -345,16 +392,17 @@ export const CardsApp: React.FC = () => {
   };
 
   const handleRemoveCardFromDeck = async (cardId: string) => {
+    closeHoverPreviewNow();
     await mutateDeck((cur) => ({
       core: cur.core.filter((c) => c.cardId !== cardId),
       loadout: cur.loadout.filter((c) => c.cardId !== cardId),
       vault: cur.vault.filter((c) => c.cardId !== cardId),
     }));
-    if (hoveredCard?.id === cardId) setHoveredCard(null);
     if (swapVaultCardId === cardId) setSwapVaultCardId(null);
   };
 
   const handleMoveLoadoutToVault = async (cardId: string) => {
+    closeHoverPreviewNow();
     await mutateDeck((cur) => {
       const target = cur.loadout.find((c) => c.cardId === cardId);
       if (!target) return cur;
@@ -366,22 +414,36 @@ export const CardsApp: React.FC = () => {
     });
   };
 
+  const canAffordRecall = (card: CatalogCard): boolean => {
+    if (sceneSettings.restMode) return true;
+    const cost = Math.max(0, card.recallCost);
+    return freeStressSlots >= cost;
+  };
+
   const handleRecallFromVault = async (
     vaultCardId: string,
-    payStress: boolean,
     replaceLoadoutCardId?: string
   ) => {
     if (!activePc) return;
     const card = cardsById[vaultCardId];
     if (!card) return;
 
-    const cost = payStress ? Math.max(0, card.recallCost) : 0;
+    const cost = sceneSettings.restMode ? 0 : Math.max(0, card.recallCost);
+
+    // Block recall/swap if PC does not have enough free Stress slots
+    if (cost > freeStressSlots) {
+      setVaultNotice(
+        `Not enough free Stress slots for ${card.name} (needs ${cost}, available ${freeStressSlots}).`
+      );
+      setSwapVaultCardId(null);
+      return;
+    }
 
     await mutateDeck((cur) => {
       const vaultInst = cur.vault.find((c) => c.cardId === vaultCardId);
       if (!vaultInst) return cur;
 
-      let nextLoadout = [...cur.loadout];
+      const nextLoadout = [...cur.loadout];
       let nextVault = cur.vault.filter((c) => c.cardId !== vaultCardId);
 
       if (replaceLoadoutCardId) {
@@ -420,6 +482,7 @@ export const CardsApp: React.FC = () => {
     }
 
     setSwapVaultCardId(null);
+    setVaultNotice(null);
   };
 
   const handleAdjustTokens = async (
@@ -455,19 +518,18 @@ export const CardsApp: React.FC = () => {
     }));
   };
 
-  const handleReorderWithinZone = async (
-    zone: DragZone,
-    sourceId: string,
-    targetId: string
+  const handleShiftCard = async (
+    zone: "core" | "loadout",
+    cardId: string,
+    dir: -1 | 1
   ) => {
-    if (sourceId === targetId) return;
     await mutateDeck((cur) => {
       const list = [...cur[zone]];
-      const fromIdx = list.findIndex((c) => c.cardId === sourceId);
-      const toIdx = list.findIndex((c) => c.cardId === targetId);
-      if (fromIdx < 0 || toIdx < 0) return cur;
-      const [moved] = list.splice(fromIdx, 1);
-      list.splice(toIdx, 0, moved);
+      const idx = list.findIndex((c) => c.cardId === cardId);
+      const nextIdx = idx + dir;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return cur;
+      const [item] = list.splice(idx, 1);
+      list.splice(nextIdx, 0, item);
       return { ...cur, [zone]: list };
     });
   };
@@ -476,6 +538,7 @@ export const CardsApp: React.FC = () => {
     card: CatalogCard,
     inst?: OwnedCardInstance
   ) => {
+    closeHoverPreviewNow();
     const payload: PlayedCardPayload = {
       id: makeId(),
       timestamp: Date.now(),
@@ -622,6 +685,9 @@ export const CardsApp: React.FC = () => {
                 </span>
               </>
             )}
+            {sceneSettings.restMode && (
+              <span className="cards-rest-badge">REST MODE</span>
+            )}
           </button>
 
           <div className="cards-min-actions">
@@ -667,646 +733,666 @@ export const CardsApp: React.FC = () => {
   const swapVaultCard = swapVaultCardId ? cardsById[swapVaultCardId] : null;
 
   return (
-    <div className="cards-shell">
-      {/* Upper transparent stage: either Drag-to-Play zone, Hover full-size preview, or Expanded Drawer */}
-      <div className="cards-upper-stage">
-        {/* Drag upward to Play Drop Zone */}
-        {dragState && drawer === "none" && (
-          <div
-            className={`cards-play-dropzone ${playZoneHover ? "is-over" : ""}`}
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "copy";
-              setPlayZoneHover(true);
-            }}
-            onDragLeave={() => setPlayZoneHover(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setPlayZoneHover(false);
-              const card = cardsById[dragState.cardId];
-              const inst = deck[dragState.zone].find(
-                (i) => i.cardId === dragState.cardId
-              );
-              setDragState(null);
-              setDragOverCardId(null);
-              if (card) {
-                void handlePlayCard(card, inst);
-              }
-            }}
-          >
-            <span>Drop here to Play Card for everyone</span>
-          </div>
-        )}
-
-        {/* Full-size crisp hover zoom preview (when no drawer is open and not dragging) */}
-        {hoveredCard && drawer === "none" && !dragState && (
-          <div className="cards-hover-preview">
-            <CardVisual card={hoveredCard} lazy={false} />
-          </div>
-        )}
-
-        {/* Click-to-inspect full-size card lightbox inside Vault / Catalog */}
-        {inspectedCard && drawer !== "none" && (
-          <div
-            className="drawer-lightbox-backdrop"
-            onClick={() => setInspectedCard(null)}
-          >
-            <div
-              className="drawer-lightbox-card"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <CardVisual card={inspectedCard} lazy={false} />
-              <button
-                type="button"
-                className="drawer-lightbox-close"
-                onClick={() => setInspectedCard(null)}
-                title="Close preview"
-              >
-                ×
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ==================== VAULT DRAWER ==================== */}
-        {drawer === "vault" && (
-          <div className="cards-drawer">
-            <div className="cards-drawer-header">
-              <div className="cards-drawer-title-group">
-                <span className="cards-drawer-title">
-                  Vault ({deck.vault.length})
-                </span>
-                {activePc && (
-                  <span className="cards-drawer-sub">
-                    {activePc.stats.name} · Stress {activePc.stats.stress.current}/
-                    {activePc.stats.stress.max}
+    <div
+      className="cards-shell"
+      onMouseLeave={() => scheduleHoverPreviewClose()}
+    >
+      {/* Upper Drawer Area (shown only when Vault or Catalog is open) */}
+      {drawer !== "none" && (
+        <div className="cards-upper-stage">
+          {/* ==================== VAULT DRAWER ==================== */}
+          {drawer === "vault" && (
+            <div className="cards-drawer">
+              <div className="cards-drawer-header">
+                <div className="cards-drawer-title-group">
+                  <span className="cards-drawer-title">
+                    Vault ({deck.vault.length})
                   </span>
-                )}
-              </div>
-              <div className="cards-drawer-header-right">
-                <button
-                  type="button"
-                  className="cards-drawer-action-btn"
-                  onClick={() => {
-                    setDrawer("catalog");
-                    setCategoryFilter("domain");
-                  }}
-                >
-                  + Add Cards
-                </button>
-                <button
-                  type="button"
-                  className="cards-hdr-btn"
-                  onClick={() => setDrawer("none")}
-                  title="Close Vault"
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-
-            {swapVaultCard && (
-              <div className="vault-swap-banner">
-                <div className="vault-swap-info">
-                  <strong>Loadout Full (5/5)</strong> — Pick a Loadout card below
-                  to swap with <strong>{swapVaultCard.name}</strong> (Recall{" "}
-                  {swapVaultCard.recallCost}⚡):
+                  {activePc && (
+                    <span className="cards-drawer-sub">
+                      {activePc.stats.name} · Stress{" "}
+                      {activePc.stats.stress.current}/
+                      {activePc.stats.stress.max}
+                    </span>
+                  )}
+                  {sceneSettings.restMode && (
+                    <span className="cards-rest-badge">
+                      REST MODE · Free Swaps
+                    </span>
+                  )}
                 </div>
-                <div className="vault-swap-targets">
-                  {deck.loadout.map((lInst) => {
-                    const lCard = cardsById[lInst.cardId];
-                    if (!lCard) return null;
-                    return (
-                      <div key={lInst.cardId} className="vault-swap-chip">
-                        <span className="vault-swap-chip-name">{lCard.name}</span>
-                        <button
-                          type="button"
-                          className="vault-swap-do"
-                          onClick={() =>
-                            void handleRecallFromVault(
-                              swapVaultCard.id,
-                              true,
-                              lInst.cardId
-                            )
-                          }
-                          title={`Swap and mark ${swapVaultCard.recallCost} Stress`}
-                        >
-                          Swap ({swapVaultCard.recallCost}⚡)
-                        </button>
-                        <button
-                          type="button"
-                          className="vault-swap-free"
-                          onClick={() =>
-                            void handleRecallFromVault(
-                              swapVaultCard.id,
-                              false,
-                              lInst.cardId
-                            )
-                          }
-                          title="Free swap during a Rest (0 Stress)"
-                        >
-                          Free
-                        </button>
-                      </div>
-                    );
-                  })}
+                <div className="cards-drawer-header-right">
                   <button
                     type="button"
-                    className="vault-swap-cancel"
-                    onClick={() => setSwapVaultCardId(null)}
+                    className="cards-drawer-action-btn"
+                    onClick={() => {
+                      setCatalogTab("browse");
+                      setCategoryFilter("all");
+                      openDrawer("catalog");
+                    }}
                   >
-                    Cancel
+                    + Add Cards
+                  </button>
+                  <button
+                    type="button"
+                    className="cards-hdr-btn"
+                    onClick={() => openDrawer("none")}
+                    title="Close Vault"
+                  >
+                    ×
                   </button>
                 </div>
               </div>
-            )}
 
-            <div className="cards-drawer-body">
-              {deck.vault.length === 0 ? (
-                <div className="cards-empty-drawer">
-                  No cards in {activePc?.stats.name || "this PC"}&apos;s Vault yet.
-                  <br />
-                  Click <strong>+</strong> to add Domain cards or move a card from
-                  Loadout.
-                </div>
-              ) : (
-                <div className="cards-grid">
-                  {deck.vault.map((inst) => {
-                    const card = cardsById[inst.cardId];
-                    if (!card) return null;
-                    const showTok = isTokenCounterVisible(card, inst);
-                    const isFull = deck.loadout.length >= 5;
-                    return (
-                      <div key={inst.cardId} className="drawer-card-item">
-                        <div
-                          className="drawer-card-art-wrap is-clickable"
-                          title="Click to inspect full card"
-                          onClick={() => setInspectedCard(card)}
-                        >
-                          <CardVisual card={card} />
-                          {showTok && (
-                            <div className="card-token-pill">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleAdjustTokens("vault", inst.cardId, -1)
-                                }
-                              >
-                                −
-                              </button>
-                              <span>{inst.tokens ?? 0}</span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleAdjustTokens("vault", inst.cardId, 1)
-                                }
-                              >
-                                +
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                        <div className="drawer-card-controls">
-                          {isFull ? (
-                            <button
-                              type="button"
-                              className="drawer-btn primary"
-                              onClick={() => setSwapVaultCardId(card.id)}
-                            >
-                              Swap ({card.recallCost}⚡)
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                className="drawer-btn primary"
-                                onClick={() =>
-                                  void handleRecallFromVault(card.id, true)
-                                }
-                                title={`Move to Loadout and mark ${card.recallCost} Stress`}
-                              >
-                                Recall {card.recallCost}⚡
-                              </button>
-                              <button
-                                type="button"
-                                className="drawer-btn"
-                                onClick={() =>
-                                  void handleRecallFromVault(card.id, false)
-                                }
-                                title="Free move (during Rest)"
-                              >
-                                Free
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            className="drawer-btn"
-                            onClick={() => void handlePlayCard(card, inst)}
-                            title="Play & show card to everyone"
-                          >
-                            Play
-                          </button>
-                          <button
-                            type="button"
-                            className="drawer-btn danger"
-                            onClick={() =>
-                              void handleRemoveCardFromDeck(inst.cardId)
-                            }
-                            title="Remove card from PC"
-                          >
-                            ×
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+              {vaultNotice && (
+                <div className="vault-warn-banner">{vaultNotice}</div>
               )}
-            </div>
-          </div>
-        )}
 
-        {/* ==================== CATALOG & CUSTOM DRAWER ==================== */}
-        {drawer === "catalog" && (
-          <div className="cards-drawer">
-            <div className="cards-drawer-header">
-              <div className="cards-drawer-tabs">
-                <button
-                  type="button"
-                  className={`cards-tab-btn ${catalogTab === "browse" ? "active" : ""}`}
-                  onClick={() => setCatalogTab("browse")}
-                >
-                  Card Catalog ({allCards.length})
-                </button>
-                <button
-                  type="button"
-                  className={`cards-tab-btn ${catalogTab === "custom" ? "active" : ""}`}
-                  onClick={() => setCatalogTab("custom")}
-                >
-                  + Custom Card
-                </button>
-              </div>
-              <button
-                type="button"
-                className="cards-hdr-btn"
-                onClick={() => setDrawer("none")}
-                title="Close Catalog"
-              >
-                ×
-              </button>
-            </div>
-
-            {catalogTab === "browse" ? (
-              <>
-                <div className="catalog-filters">
-                  <input
-                    type="text"
-                    className="catalog-search"
-                    placeholder="Search 270 cards by name, domain, class..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
-                  <div className="catalog-cat-pills">
-                    {(
-                      ["all", "domain", "subclass", "ancestry", "community"] as const
-                    ).map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        className={`catalog-pill ${categoryFilter === cat ? "active" : ""}`}
-                        onClick={() => {
-                          setCategoryFilter(cat);
-                          setGroupFilter("all");
-                          setLevelFilter("all");
-                          setTierFilter("all");
-                        }}
-                      >
-                        {cat === "all"
-                          ? "All"
-                          : cat.charAt(0).toUpperCase() + cat.slice(1)}
-                      </button>
-                    ))}
-
-                    {categoryFilter === "domain" && (
-                      <>
-                        <select
-                          className="catalog-select"
-                          value={groupFilter}
-                          onChange={(e) => setGroupFilter(e.target.value)}
-                        >
-                          <option value="all">All Domains</option>
-                          {DOMAIN_NAMES.map((d) => (
-                            <option key={d} value={d}>
-                              {d}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          className="catalog-select"
-                          value={levelFilter}
-                          onChange={(e) => setLevelFilter(e.target.value)}
-                        >
-                          <option value="all">All Levels</option>
-                          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lv) => (
-                            <option key={lv} value={String(lv)}>
-                              Lv {lv}
-                            </option>
-                          ))}
-                        </select>
-                      </>
-                    )}
-
-                    {categoryFilter === "subclass" && (
-                      <>
-                        <select
-                          className="catalog-select"
-                          value={groupFilter}
-                          onChange={(e) => setGroupFilter(e.target.value)}
-                        >
-                          <option value="all">All Classes</option>
-                          {CLASS_NAMES.map((cls) => (
-                            <option key={cls} value={cls}>
-                              {cls}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          className="catalog-select"
-                          value={tierFilter}
-                          onChange={(e) => setTierFilter(e.target.value)}
-                        >
-                          <option value="all">All Tiers</option>
-                          <option value="Foundation">Foundation</option>
-                          <option value="Specialization">Specialization</option>
-                          <option value="Mastery">Mastery</option>
-                        </select>
-                      </>
-                    )}
+              {swapVaultCard && (
+                <div className="vault-swap-banner">
+                  <div className="vault-swap-info">
+                    <strong>Loadout Full (5/5)</strong> — Pick a Loadout card to
+                    swap with <strong>{swapVaultCard.name}</strong> (
+                    {sceneSettings.restMode
+                      ? "Free during Rest Mode"
+                      : `${swapVaultCard.recallCost}⚡ Stress`}
+                    ):
+                  </div>
+                  <div className="vault-swap-targets">
+                    {deck.loadout.map((lInst) => {
+                      const lCard = cardsById[lInst.cardId];
+                      if (!lCard) return null;
+                      return (
+                        <div key={lInst.cardId} className="vault-swap-chip">
+                          <span className="vault-swap-chip-name">
+                            {lCard.name}
+                          </span>
+                          <button
+                            type="button"
+                            className={`vault-swap-do ${
+                              sceneSettings.restMode ? "is-free" : ""
+                            }`}
+                            onClick={() =>
+                              void handleRecallFromVault(
+                                swapVaultCard.id,
+                                lInst.cardId
+                              )
+                            }
+                            title={
+                              sceneSettings.restMode
+                                ? "Swap for free (Rest Mode)"
+                                : `Swap and mark ${swapVaultCard.recallCost} Stress`
+                            }
+                          >
+                            {sceneSettings.restMode
+                              ? "Swap (Free)"
+                              : `Swap (${swapVaultCard.recallCost}⚡)`}
+                          </button>
+                        </div>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className="vault-swap-cancel"
+                      onClick={() => setSwapVaultCardId(null)}
+                    >
+                      Cancel
+                    </button>
                   </div>
                 </div>
+              )}
 
-                <div className="cards-drawer-body">
-                  {filteredCatalog.length === 0 ? (
-                    <div className="cards-empty-drawer">
-                      No cards match your filter.
+              <div className="cards-drawer-body">
+                {deck.vault.length === 0 ? (
+                  <div className="cards-empty-drawer">
+                    No cards in {activePc?.stats.name || "this PC"}&apos;s Vault
+                    yet.
+                    <br />
+                    Click <strong>+ Add Cards</strong> above to browse the
+                    catalog or move a card from Loadout.
+                  </div>
+                ) : (
+                  <div className="cards-grid">
+                    {deck.vault.map((inst) => {
+                      const card = cardsById[inst.cardId];
+                      if (!card) return null;
+                      const showTok = isTokenCounterVisible(card, inst);
+                      const isFull = deck.loadout.length >= 5;
+                      const affordable = canAffordRecall(card);
+                      const costLabel = sceneSettings.restMode
+                        ? "Free"
+                        : `${card.recallCost}⚡`;
+
+                      return (
+                        <div key={inst.cardId} className="drawer-card-item">
+                          <div
+                            className="drawer-card-art-wrap is-clickable"
+                            title="Click to inspect full card"
+                            onClick={() => openClickPreview(card)}
+                          >
+                            <CardVisual card={card} />
+                            {showTok && (
+                              <div
+                                className="card-token-pill"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleAdjustTokens(
+                                      "vault",
+                                      inst.cardId,
+                                      -1
+                                    )
+                                  }
+                                >
+                                  −
+                                </button>
+                                <span>{inst.tokens ?? 0}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleAdjustTokens(
+                                      "vault",
+                                      inst.cardId,
+                                      1
+                                    )
+                                  }
+                                >
+                                  +
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                          <div className="drawer-card-controls">
+                            <button
+                              type="button"
+                              className={`drawer-btn ${
+                                sceneSettings.restMode ? "active" : "primary"
+                              }`}
+                              disabled={!affordable}
+                              onClick={() => {
+                                if (!affordable) {
+                                  setVaultNotice(
+                                    `Not enough free Stress slots for ${card.name} (needs ${card.recallCost}, available ${freeStressSlots}).`
+                                  );
+                                  return;
+                                }
+                                if (isFull) {
+                                  setSwapVaultCardId(card.id);
+                                } else {
+                                  void handleRecallFromVault(card.id);
+                                }
+                              }}
+                              title={
+                                !affordable
+                                  ? `Not enough free Stress slots (needs ${card.recallCost}, have ${freeStressSlots})`
+                                  : isFull
+                                  ? `Swap into Loadout (${costLabel})`
+                                  : `Recall to Loadout (${costLabel})`
+                              }
+                            >
+                              {!affordable
+                                ? `Need ${card.recallCost}⚡`
+                                : isFull
+                                ? `Swap (${costLabel})`
+                                : `Recall (${costLabel})`}
+                            </button>
+                            <button
+                              type="button"
+                              className="drawer-btn danger"
+                              onClick={() =>
+                                void handleRemoveCardFromDeck(inst.cardId)
+                              }
+                              title="Remove card from PC"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ==================== CATALOG & CUSTOM DRAWER ==================== */}
+          {drawer === "catalog" && (
+            <div className="cards-drawer">
+              <div className="cards-drawer-header">
+                <div className="cards-drawer-tabs">
+                  <button
+                    type="button"
+                    className={`cards-tab-btn ${
+                      catalogTab === "browse" ? "active" : ""
+                    }`}
+                    onClick={() => setCatalogTab("browse")}
+                  >
+                    Card Catalog ({allCards.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`cards-tab-btn ${
+                      catalogTab === "custom" ? "active" : ""
+                    }`}
+                    onClick={() => setCatalogTab("custom")}
+                  >
+                    + Custom Card
+                  </button>
+                </div>
+                <div className="cards-drawer-header-right">
+                  <button
+                    type="button"
+                    className="cards-tab-btn"
+                    onClick={() => openDrawer("vault")}
+                  >
+                    ← Back to Vault
+                  </button>
+                  <button
+                    type="button"
+                    className="cards-hdr-btn"
+                    onClick={() => openDrawer("none")}
+                    title="Close Catalog"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+
+              {catalogTab === "browse" ? (
+                <>
+                  <div className="catalog-filters">
+                    <input
+                      type="text"
+                      className="catalog-search"
+                      placeholder="Search 270 cards by name, domain, class..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                    <div className="catalog-cat-pills">
+                      {(
+                        [
+                          "all",
+                          "domain",
+                          "subclass",
+                          "ancestry",
+                          "community",
+                        ] as const
+                      ).map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          className={`catalog-pill ${
+                            categoryFilter === cat ? "active" : ""
+                          }`}
+                          onClick={() => {
+                            setCategoryFilter(cat);
+                            setGroupFilter("all");
+                            setLevelFilter("all");
+                            setTierFilter("all");
+                          }}
+                        >
+                          {cat === "all"
+                            ? "All"
+                            : cat.charAt(0).toUpperCase() + cat.slice(1)}
+                        </button>
+                      ))}
+
+                      {categoryFilter === "domain" && (
+                        <>
+                          <select
+                            className="catalog-select"
+                            value={groupFilter}
+                            onChange={(e) => setGroupFilter(e.target.value)}
+                          >
+                            <option value="all">All Domains</option>
+                            {DOMAIN_NAMES.map((d) => (
+                              <option key={d} value={d}>
+                                {d}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            className="catalog-select"
+                            value={levelFilter}
+                            onChange={(e) => setLevelFilter(e.target.value)}
+                          >
+                            <option value="all">All Levels</option>
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lv) => (
+                              <option key={lv} value={String(lv)}>
+                                Lv {lv}
+                              </option>
+                            ))}
+                          </select>
+                        </>
+                      )}
+
+                      {categoryFilter === "subclass" && (
+                        <>
+                          <select
+                            className="catalog-select"
+                            value={groupFilter}
+                            onChange={(e) => setGroupFilter(e.target.value)}
+                          >
+                            <option value="all">All Classes</option>
+                            {CLASS_NAMES.map((cls) => (
+                              <option key={cls} value={cls}>
+                                {cls}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            className="catalog-select"
+                            value={tierFilter}
+                            onChange={(e) => setTierFilter(e.target.value)}
+                          >
+                            <option value="all">All Tiers</option>
+                            <option value="Foundation">Foundation</option>
+                            <option value="Specialization">
+                              Specialization
+                            </option>
+                            <option value="Mastery">Mastery</option>
+                          </select>
+                        </>
+                      )}
                     </div>
-                  ) : (
-                    <div className="cards-grid">
-                      {filteredCatalog.map((card) => {
-                        const ownedIn = ownedLocationMap.get(card.id);
-                        const isCore = card.category !== "domain";
-                        return (
-                          <div key={card.id} className="drawer-card-item">
-                            <div className="drawer-card-art-wrap">
-                              <CardVisual card={card} />
-                              {ownedIn && (
-                                <span className={`owned-badge is-${ownedIn}`}>
-                                  {ownedIn === "core"
-                                    ? "Core"
-                                    : ownedIn === "loadout"
-                                    ? "Loadout"
-                                    : "Vault"}
-                                </span>
-                              )}
-                            </div>
+                  </div>
 
-                            <div className="drawer-card-controls">
-                              {!activePc ? (
-                                <span className="drawer-hint">Add a PC first</span>
-                              ) : isCore ? (
-                                ownedIn === "core" ? (
+                  <div className="cards-drawer-body">
+                    {filteredCatalog.length === 0 ? (
+                      <div className="cards-empty-drawer">
+                        No cards match your filter.
+                      </div>
+                    ) : (
+                      <div className="cards-grid">
+                        {filteredCatalog.map((card) => {
+                          const ownedIn = ownedLocationMap.get(card.id);
+                          const isCore = card.category !== "domain";
+                          return (
+                            <div key={card.id} className="drawer-card-item">
+                              <div
+                                className="drawer-card-art-wrap is-clickable"
+                                title="Click to inspect full card"
+                                onClick={() => openClickPreview(card)}
+                              >
+                                <CardVisual card={card} />
+                                {ownedIn && (
+                                  <span
+                                    className={`owned-badge is-${ownedIn}`}
+                                  >
+                                    {ownedIn === "core"
+                                      ? "Core"
+                                      : ownedIn === "loadout"
+                                      ? "Loadout"
+                                      : "Vault"}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="drawer-card-controls">
+                                {!activePc ? (
+                                  <span className="drawer-hint">
+                                    Add a PC first
+                                  </span>
+                                ) : isCore ? (
+                                  ownedIn === "core" ? (
+                                    <button
+                                      type="button"
+                                      className="drawer-btn danger"
+                                      onClick={() =>
+                                        void handleRemoveCardFromDeck(card.id)
+                                      }
+                                    >
+                                      Remove
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="drawer-btn primary"
+                                      onClick={() =>
+                                        void handleAddCardToDeck(card, "core")
+                                      }
+                                    >
+                                      + Core
+                                    </button>
+                                  )
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className={`drawer-btn ${
+                                        ownedIn === "loadout"
+                                          ? "active"
+                                          : "primary"
+                                      }`}
+                                      disabled={
+                                        ownedIn !== "loadout" &&
+                                        deck.loadout.length >= 5
+                                      }
+                                      onClick={() =>
+                                        ownedIn === "loadout"
+                                          ? void handleRemoveCardFromDeck(
+                                              card.id
+                                            )
+                                          : void handleAddCardToDeck(
+                                              card,
+                                              "loadout"
+                                            )
+                                      }
+                                      title={
+                                        deck.loadout.length >= 5 &&
+                                        ownedIn !== "loadout"
+                                          ? "Loadout is full (5/5)"
+                                          : undefined
+                                      }
+                                    >
+                                      {ownedIn === "loadout"
+                                        ? "In Loadout"
+                                        : "+ Loadout"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`drawer-btn ${
+                                        ownedIn === "vault" ? "active" : ""
+                                      }`}
+                                      onClick={() =>
+                                        ownedIn === "vault"
+                                          ? void handleRemoveCardFromDeck(
+                                              card.id
+                                            )
+                                          : void handleAddCardToDeck(
+                                              card,
+                                              "vault"
+                                            )
+                                      }
+                                    >
+                                      {ownedIn === "vault"
+                                        ? "In Vault"
+                                        : "+ Vault"}
+                                    </button>
+                                  </>
+                                )}
+
+                                {card.isCustom && (
                                   <button
                                     type="button"
                                     className="drawer-btn danger"
                                     onClick={() =>
-                                      void handleRemoveCardFromDeck(card.id)
+                                      void handleDeleteCustomCard(card.id)
                                     }
+                                    title="Delete custom card from scene"
                                   >
-                                    Remove
+                                    Del
                                   </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="drawer-btn primary"
-                                    onClick={() =>
-                                      void handleAddCardToDeck(card, "core")
-                                    }
-                                  >
-                                    + Core
-                                  </button>
-                                )
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    className={`drawer-btn ${ownedIn === "loadout" ? "active" : "primary"}`}
-                                    disabled={
-                                      ownedIn !== "loadout" &&
-                                      deck.loadout.length >= 5
-                                    }
-                                    onClick={() =>
-                                      ownedIn === "loadout"
-                                        ? void handleRemoveCardFromDeck(card.id)
-                                        : void handleAddCardToDeck(
-                                            card,
-                                            "loadout"
-                                          )
-                                    }
-                                    title={
-                                      deck.loadout.length >= 5 &&
-                                      ownedIn !== "loadout"
-                                        ? "Loadout is full (5/5)"
-                                        : undefined
-                                    }
-                                  >
-                                    {ownedIn === "loadout"
-                                      ? "In Loadout"
-                                      : "+ Loadout"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={`drawer-btn ${ownedIn === "vault" ? "active" : ""}`}
-                                    onClick={() =>
-                                      ownedIn === "vault"
-                                        ? void handleRemoveCardFromDeck(card.id)
-                                        : void handleAddCardToDeck(card, "vault")
-                                    }
-                                  >
-                                    {ownedIn === "vault" ? "In Vault" : "+ Vault"}
-                                  </button>
-                                </>
-                              )}
-
-                              {card.isCustom && (
-                                <button
-                                  type="button"
-                                  className="drawer-btn danger"
-                                  onClick={() =>
-                                    void handleDeleteCustomCard(card.id)
-                                  }
-                                  title="Delete custom card from scene"
-                                >
-                                  Del
-                                </button>
-                              )}
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : (
-              /* ==================== CUSTOM HOMEBREW FORM ==================== */
-              <div className="cards-drawer-body custom-form-layout">
-                <form
-                  className="custom-card-form"
-                  onSubmit={(e) => void handleCreateCustomCard(e)}
-                >
-                  <label className="cf-field">
-                    <span>Card Name</span>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Shadow Strike"
-                      value={customName}
-                      onChange={(e) => setCustomName(e.target.value)}
-                    />
-                  </label>
-
-                  <div className="cf-row">
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                /* ==================== CUSTOM HOMEBREW FORM ==================== */
+                <div className="cards-drawer-body custom-form-layout">
+                  <form
+                    className="custom-card-form"
+                    onSubmit={(e) => void handleCreateCustomCard(e)}
+                  >
                     <label className="cf-field">
-                      <span>Category</span>
-                      <select
-                        value={customCategory}
-                        onChange={(e) => {
-                          const next = e.target.value as CardCategory;
-                          setCustomCategory(next);
-                          if (next === "domain") {
-                            setCustomGroup("Arcana");
-                            setCustomCardType("Ability");
-                          } else if (next === "subclass") {
-                            setCustomGroup("Warrior");
-                            setCustomCardType("Foundation");
-                          }
-                        }}
-                      >
-                        <option value="domain">Domain Card</option>
-                        <option value="subclass">Subclass (Core)</option>
-                        <option value="ancestry">Ancestry (Core)</option>
-                        <option value="community">Community (Core)</option>
-                      </select>
+                      <span>Card Name</span>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Shadow Strike"
+                        value={customName}
+                        onChange={(e) => setCustomName(e.target.value)}
+                      />
                     </label>
 
-                    {(customCategory === "domain" ||
-                      customCategory === "subclass") && (
-                      <label className="cf-field">
-                        <span>
-                          {customCategory === "domain" ? "Domain" : "Class"}
-                        </span>
-                        <input
-                          type="text"
-                          value={customGroup}
-                          onChange={(e) => setCustomGroup(e.target.value)}
-                          placeholder="e.g. Dread"
-                        />
-                      </label>
-                    )}
-
-                    {(customCategory === "domain" ||
-                      customCategory === "subclass") && (
-                      <label className="cf-field">
-                        <span>Type</span>
-                        <input
-                          type="text"
-                          value={customCardType}
-                          onChange={(e) => setCustomCardType(e.target.value)}
-                          placeholder="Ability / Spell"
-                        />
-                      </label>
-                    )}
-                  </div>
-
-                  {customCategory === "domain" && (
                     <div className="cf-row">
                       <label className="cf-field">
-                        <span>Level</span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={10}
-                          value={customLevel}
-                          onChange={(e) =>
-                            setCustomLevel(
-                              Math.max(1, Math.min(10, Number(e.target.value) || 1))
-                            )
-                          }
-                        />
+                        <span>Category</span>
+                        <select
+                          value={customCategory}
+                          onChange={(e) => {
+                            const next = e.target.value as CardCategory;
+                            setCustomCategory(next);
+                            if (next === "domain") {
+                              setCustomGroup("Arcana");
+                              setCustomCardType("Ability");
+                            } else if (next === "subclass") {
+                              setCustomGroup("Warrior");
+                              setCustomCardType("Foundation");
+                            }
+                          }}
+                        >
+                          <option value="domain">Domain Card</option>
+                          <option value="subclass">Subclass (Core)</option>
+                          <option value="ancestry">Ancestry (Core)</option>
+                          <option value="community">Community (Core)</option>
+                        </select>
                       </label>
-                      <label className="cf-field">
-                        <span>Recall Cost (Stress)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={12}
-                          value={customRecall}
-                          onChange={(e) =>
-                            setCustomRecall(
-                              Math.max(0, Math.min(12, Number(e.target.value) || 0))
-                            )
-                          }
-                        />
-                      </label>
+
+                      {(customCategory === "domain" ||
+                        customCategory === "subclass") && (
+                        <label className="cf-field">
+                          <span>
+                            {customCategory === "domain" ? "Domain" : "Class"}
+                          </span>
+                          <input
+                            type="text"
+                            value={customGroup}
+                            onChange={(e) => setCustomGroup(e.target.value)}
+                            placeholder="e.g. Dread"
+                          />
+                        </label>
+                      )}
+
+                      {(customCategory === "domain" ||
+                        customCategory === "subclass") && (
+                        <label className="cf-field">
+                          <span>Type</span>
+                          <input
+                            type="text"
+                            value={customCardType}
+                            onChange={(e) => setCustomCardType(e.target.value)}
+                            placeholder="Ability / Spell"
+                          />
+                        </label>
+                      )}
                     </div>
-                  )}
 
-                  <label className="cf-field">
-                    <span>Image URL (optional — leave blank for card template)</span>
-                    <input
-                      type="url"
-                      placeholder="https://..."
-                      value={customImage}
-                      onChange={(e) => setCustomImage(e.target.value)}
-                    />
-                  </label>
+                    {customCategory === "domain" && (
+                      <div className="cf-row">
+                        <label className="cf-field">
+                          <span>Level</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            value={customLevel}
+                            onChange={(e) =>
+                              setCustomLevel(
+                                Math.max(
+                                  1,
+                                  Math.min(10, Number(e.target.value) || 1)
+                                )
+                              )
+                            }
+                          />
+                        </label>
+                        <label className="cf-field">
+                          <span>Recall Cost (Stress)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={12}
+                            value={customRecall}
+                            onChange={(e) =>
+                              setCustomRecall(
+                                Math.max(
+                                  0,
+                                  Math.min(12, Number(e.target.value) || 0)
+                                )
+                              )
+                            }
+                          />
+                        </label>
+                      </div>
+                    )}
 
-                  <label className="cf-field">
-                    <span>Card Text</span>
-                    <textarea
-                      rows={3}
-                      placeholder="Describe the card feature or effect..."
-                      value={customText}
-                      onChange={(e) => setCustomText(e.target.value)}
-                    />
-                  </label>
+                    <label className="cf-field">
+                      <span>
+                        Image URL (optional — leave blank for card template)
+                      </span>
+                      <input
+                        type="url"
+                        placeholder="https://..."
+                        value={customImage}
+                        onChange={(e) => setCustomImage(e.target.value)}
+                      />
+                    </label>
 
-                  <label className="cf-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={customUsesTokens}
-                      onChange={(e) => setCustomUsesTokens(e.target.checked)}
-                    />
-                    <span>Show Token Counter on this card</span>
-                  </label>
+                    <label className="cf-field">
+                      <span>Card Text</span>
+                      <textarea
+                        rows={3}
+                        placeholder="Describe the card feature or effect..."
+                        value={customText}
+                        onChange={(e) => setCustomText(e.target.value)}
+                      />
+                    </label>
 
-                  <button type="submit" className="cf-submit-btn">
-                    Create &amp; Add to {activePc?.stats.name || "Scene"}
-                  </button>
-                </form>
+                    <label className="cf-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={customUsesTokens}
+                        onChange={(e) => setCustomUsesTokens(e.target.checked)}
+                      />
+                      <span>Show Token Counter on this card</span>
+                    </label>
 
-                <div className="custom-card-preview-col">
-                  <span className="cf-preview-label">Preview</span>
-                  <div className="custom-card-preview-box">
-                    <CardVisual card={previewCustomCard} lazy={false} />
+                    <button type="submit" className="cf-submit-btn">
+                      Create &amp; Add to {activePc?.stats.name || "Scene"}
+                    </button>
+                  </form>
+
+                  <div className="custom-card-preview-col">
+                    <span className="cf-preview-label">Preview</span>
+                    <div className="custom-card-preview-box">
+                      <CardVisual card={previewCustomCard} lazy={false} />
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ==================== BOTTOM HAND BAR ==================== */}
       <div className="cards-bar-dock">
@@ -1372,18 +1458,20 @@ export const CardsApp: React.FC = () => {
                 {" · "}Hope {activePc.stats.hope.current}/{activePc.stats.hope.max}
               </span>
             )}
+
+            {sceneSettings.restMode && (
+              <span className="cards-rest-badge">REST MODE</span>
+            )}
           </div>
 
           <div className="cards-bar-header-right">
-            <span className="cards-bar-hint">
-              Hover to read · Drag to reorder or pull up to play
-            </span>
+            <span className="cards-bar-hint">Hover any card to read</span>
             <button
               type="button"
               className="cards-hdr-btn"
               onClick={() => {
+                closeHoverPreviewNow();
                 setDrawer("none");
-                setHoveredCard(null);
                 setMinimized(true);
               }}
               title="Minimize Cards Bar"
@@ -1401,7 +1489,7 @@ export const CardsApp: React.FC = () => {
           </div>
         </div>
 
-        {/* 3-Column Hand Layout: [Core Cards] | [Loadout (5)] | [Vault / +] */}
+        {/* 3-Column Hand Layout: [Core Cards] | [Loadout (5)] | [Vault] */}
         <div className="cards-bar-body">
           {/* LEFT: CORE CARDS STACK */}
           <section className="cards-section-core">
@@ -1416,73 +1504,33 @@ export const CardsApp: React.FC = () => {
                   type="button"
                   className="core-empty-slot"
                   onClick={() => {
-                    setDrawer("catalog");
                     setCatalogTab("browse");
                     setCategoryFilter("subclass");
+                    openDrawer("catalog");
                   }}
                 >
                   <span>+ Ancestry / Community / Subclass</span>
                 </button>
               ) : (
-                <div
-                  className="core-stack-pile"
-                  style={
-                    {
-                      "--stack-count": deck.core.length,
-                    } as React.CSSProperties
-                  }
-                >
+                <div className="core-stack-pile">
                   {deck.core.map((inst, idx) => {
                     const card = cardsById[inst.cardId];
                     if (!card) return null;
                     const showTok = isTokenCounterVisible(card, inst);
                     const total = deck.core.length;
-                    const maxShift = Math.min(26, total > 1 ? 56 / (total - 1) : 0);
+                    const maxShift = Math.min(
+                      26,
+                      total > 1 ? 56 / (total - 1) : 0
+                    );
                     const leftOffset = idx * maxShift;
 
                     return (
                       <div
                         key={inst.cardId}
-                        className={`core-stack-card ${
-                          dragOverCardId === inst.cardId ? "is-drag-over" : ""
-                        }`}
+                        className="core-stack-card"
                         style={{ left: `${leftOffset}px`, zIndex: idx + 1 }}
-                        draggable
-                        onMouseEnter={() => setHoveredCard(card)}
-                        onMouseLeave={() =>
-                          setHoveredCard((cur) =>
-                            cur?.id === card.id ? null : cur
-                          )
-                        }
-                        onDragStart={(e) => {
-                          e.dataTransfer.effectAllowed = "move";
-                          e.dataTransfer.setData("text/plain", inst.cardId);
-                          setDragState({ zone: "core", cardId: inst.cardId });
-                          setHoveredCard(null);
-                        }}
-                        onDragOver={(e) => {
-                          if (dragState?.zone === "core") {
-                            e.preventDefault();
-                            setDragOverCardId(inst.cardId);
-                          }
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          if (dragState?.zone === "core") {
-                            void handleReorderWithinZone(
-                              "core",
-                              dragState.cardId,
-                              inst.cardId
-                            );
-                          }
-                          setDragState(null);
-                          setDragOverCardId(null);
-                        }}
-                        onDragEnd={() => {
-                          setDragState(null);
-                          setDragOverCardId(null);
-                          setPlayZoneHover(false);
-                        }}
+                        onMouseEnter={() => openHoverPreview(card)}
+                        onMouseLeave={() => scheduleHoverPreviewClose(card.id)}
                       >
                         <CardVisual card={card} />
 
@@ -1512,6 +1560,18 @@ export const CardsApp: React.FC = () => {
                         )}
 
                         <div className="card-hover-toolbar">
+                          {idx > 0 && (
+                            <button
+                              type="button"
+                              className="card-mini-btn"
+                              title="Move left"
+                              onClick={() =>
+                                void handleShiftCard("core", inst.cardId, -1)
+                              }
+                            >
+                              ‹
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="card-mini-btn play"
@@ -1538,6 +1598,18 @@ export const CardsApp: React.FC = () => {
                           >
                             ●
                           </button>
+                          {idx < total - 1 && (
+                            <button
+                              type="button"
+                              className="card-mini-btn"
+                              title="Move right"
+                              onClick={() =>
+                                void handleShiftCard("core", inst.cardId, 1)
+                              }
+                            >
+                              ›
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="card-mini-btn del"
@@ -1578,9 +1650,9 @@ export const CardsApp: React.FC = () => {
                       type="button"
                       className="loadout-empty-slot"
                       onClick={() => {
-                        setDrawer("catalog");
                         setCatalogTab("browse");
                         setCategoryFilter("domain");
+                        openDrawer("catalog");
                       }}
                       title="Add Domain card to Loadout"
                     >
@@ -1590,49 +1662,14 @@ export const CardsApp: React.FC = () => {
                 }
 
                 const showTok = isTokenCounterVisible(card, inst);
+                const loadoutCount = deck.loadout.length;
 
                 return (
                   <div
                     key={inst.cardId}
-                    className={`loadout-card-slot ${
-                      dragOverCardId === inst.cardId ? "is-drag-over" : ""
-                    }`}
-                    draggable
-                    onMouseEnter={() => setHoveredCard(card)}
-                    onMouseLeave={() =>
-                      setHoveredCard((cur) =>
-                        cur?.id === card.id ? null : cur
-                      )
-                    }
-                    onDragStart={(e) => {
-                      e.dataTransfer.effectAllowed = "move";
-                      e.dataTransfer.setData("text/plain", inst.cardId);
-                      setDragState({ zone: "loadout", cardId: inst.cardId });
-                      setHoveredCard(null);
-                    }}
-                    onDragOver={(e) => {
-                      if (dragState?.zone === "loadout") {
-                        e.preventDefault();
-                        setDragOverCardId(inst.cardId);
-                      }
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      if (dragState?.zone === "loadout") {
-                        void handleReorderWithinZone(
-                          "loadout",
-                          dragState.cardId,
-                          inst.cardId
-                        );
-                      }
-                      setDragState(null);
-                      setDragOverCardId(null);
-                    }}
-                    onDragEnd={() => {
-                      setDragState(null);
-                      setDragOverCardId(null);
-                      setPlayZoneHover(false);
-                    }}
+                    className="loadout-card-slot"
+                    onMouseEnter={() => openHoverPreview(card)}
+                    onMouseLeave={() => scheduleHoverPreviewClose(card.id)}
                   >
                     <CardVisual card={card} />
 
@@ -1662,6 +1699,18 @@ export const CardsApp: React.FC = () => {
                     )}
 
                     <div className="card-hover-toolbar">
+                      {slotIdx > 0 && (
+                        <button
+                          type="button"
+                          className="card-mini-btn"
+                          title="Move left"
+                          onClick={() =>
+                            void handleShiftCard("loadout", inst.cardId, -1)
+                          }
+                        >
+                          ‹
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="card-mini-btn play"
@@ -1694,6 +1743,18 @@ export const CardsApp: React.FC = () => {
                       >
                         ●
                       </button>
+                      {slotIdx < loadoutCount - 1 && (
+                        <button
+                          type="button"
+                          className="card-mini-btn"
+                          title="Move right"
+                          onClick={() =>
+                            void handleShiftCard("loadout", inst.cardId, 1)
+                          }
+                        >
+                          ›
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="card-mini-btn del"
@@ -1711,25 +1772,18 @@ export const CardsApp: React.FC = () => {
             </div>
           </section>
 
-          {/* RIGHT: VAULT & + STRIP */}
+          {/* RIGHT: VAULT STRIP (single clean button) */}
           <aside className="cards-section-side">
             <button
               type="button"
-              className={`cards-side-btn vault ${drawer === "vault" ? "active" : ""}`}
-              onClick={() => toggleDrawer("vault")}
-              title="Open Vault & Swap Cards"
+              className={`cards-side-btn vault ${
+                drawer === "vault" || drawer === "catalog" ? "active" : ""
+              }`}
+              onClick={toggleVaultDrawer}
+              title="Open Vault & Add Cards"
             >
               <span className="cards-side-label">Vault</span>
               <span className="cards-side-badge">{deck.vault.length}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`cards-side-btn add ${drawer === "catalog" ? "active" : ""}`}
-              onClick={() => toggleDrawer("catalog")}
-              title="Browse Catalog & Add Cards"
-            >
-              <span className="cards-side-plus">+</span>
             </button>
           </aside>
         </div>

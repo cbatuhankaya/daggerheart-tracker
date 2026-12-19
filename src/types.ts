@@ -7,6 +7,7 @@ export const FEAR_METADATA_KEY = `${EXTENSION_ID}/fear`;
 export const GM_ATTACKS_METADATA_KEY = `${EXTENSION_ID}/gm-attacks`;
 export const CARDS_METADATA_KEY = `${EXTENSION_ID}/cards`;
 export const CUSTOM_CARDS_METADATA_KEY = `${EXTENSION_ID}/custom-cards`;
+export const SCENE_SETTINGS_METADATA_KEY = `${EXTENSION_ID}/scene-settings`;
 
 export const ROLL_BROADCAST_CHANNEL = `${EXTENSION_ID}/rolls`;
 export const LOCAL_ROLL_LOG_CHANNEL = `${EXTENSION_ID}/local-roll-log`;
@@ -17,6 +18,8 @@ export const DICE_TRAY_ACK_CHANNEL = `${EXTENSION_ID}/dice-tray-ack`;
 export const CARD_PLAY_BROADCAST_CHANNEL = `${EXTENSION_ID}/card-play`;
 export const CARD_PLAY_LOCAL_CHANNEL = `${EXTENSION_ID}/card-play-local`;
 export const CARD_PLAY_ACK_CHANNEL = `${EXTENSION_ID}/card-play-ack`;
+export const CARD_PREVIEW_CHANNEL = `${EXTENSION_ID}/card-preview`;
+export const CARD_PREVIEW_ACK_CHANNEL = `${EXTENSION_ID}/card-preview-ack`;
 export const START_ATTACK_CHANNEL = `${EXTENSION_ID}/start-attack`;
 export const GM_ACTION_CHANNEL = `${EXTENSION_ID}/gm-action`;
 
@@ -24,6 +27,7 @@ export const ROLL_POPOVER_ID = `${EXTENSION_ID}/roll-toast`;
 export const DICE_TRAY_POPOVER_ID = `${EXTENSION_ID}/dice-tray`;
 export const CARDS_POPOVER_ID = `${EXTENSION_ID}/cards-bar`;
 export const CARD_PLAY_POPOVER_ID = `${EXTENSION_ID}/card-play-toast`;
+export const CARD_PREVIEW_POPOVER_ID = `${EXTENSION_ID}/card-preview`;
 export const TARGET_TOOL_ID = `${EXTENSION_ID}/target-tool`;
 export const TARGET_MODE_ID = `${EXTENSION_ID}/target-mode`;
 
@@ -40,7 +44,13 @@ export const DICE_TRAY_STATE_KEY = `${EXTENSION_ID}/dice-tray-state`;
 export const DICE_TRAY_PENDING_KEY = `${EXTENSION_ID}/dice-tray-pending`;
 export const CARD_PLAY_PENDING_KEY = `${EXTENSION_ID}/card-play-pending`;
 export const CARD_PLAY_STATE_KEY = `${EXTENSION_ID}/card-play-state`;
+export const CARD_PREVIEW_PENDING_KEY = `${EXTENSION_ID}/card-preview-pending`;
+export const CARD_PREVIEW_STATE_KEY = `${EXTENSION_ID}/card-preview-state`;
 export const CARDS_BAR_STATE_KEY = `${EXTENSION_ID}/cards-bar-state`;
+export const DICE_3D_SOUND_KEY = `${EXTENSION_ID}/dice-3d-sound`;
+export const CARD_PREVIEW_SIZE_KEY = `${EXTENSION_ID}/card-preview-size`;
+export const CARD_PLAY_POSITION_KEY = `${EXTENSION_ID}/card-play-position`;
+export const POPUP_DURATION_KEY = `${EXTENSION_ID}/popup-duration`;
 
 export const MAX_FEAR = 12;
 
@@ -448,6 +458,26 @@ export interface PlayedCardPayload {
   card: CatalogCard;
   tokens?: number;
 }
+
+export interface CardPreviewPayload {
+  id: string;
+  card: CatalogCard;
+  interactive?: boolean;
+}
+
+export interface SceneSettings {
+  restMode: boolean;
+  showMapOverlays: boolean;
+}
+
+export type CardPreviewSize = "medium" | "large";
+export type CardPlayPosition = "bottom-right" | "center";
+export type PopupDurationPreset = "short" | "normal" | "long";
+
+export const DEFAULT_SCENE_SETTINGS: SceneSettings = {
+  restMode: false,
+  showMapOverlays: true,
+};
 
 export function createEmptyCardDeck(): CharacterCardDeck {
   return { core: [], loadout: [], vault: [] };

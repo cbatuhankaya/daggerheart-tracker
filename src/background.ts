@@ -804,6 +804,10 @@ OBR.onReady(async () => {
     scheduleOverlaySync(items);
   });
 
+  OBR.scene.onMetadataChange(() => {
+    scheduleOverlaySync();
+  });
+
   // Receive pending attack setup from the local panel iframe
   OBR.broadcast.onMessage(START_ATTACK_CHANNEL, (event) => {
     const data = event.data;

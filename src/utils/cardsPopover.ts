@@ -6,15 +6,21 @@ import {
   CARD_PLAY_PENDING_KEY,
   CARD_PLAY_POPOVER_ID,
   CARD_PLAY_STATE_KEY,
+  CARD_PREVIEW_ACK_CHANNEL,
+  CARD_PREVIEW_CHANNEL,
+  CARD_PREVIEW_PENDING_KEY,
+  CARD_PREVIEW_POPOVER_ID,
+  CARD_PREVIEW_STATE_KEY,
   CARDS_BAR_STATE_KEY,
   CARDS_POPOVER_ID,
+  CardPreviewPayload,
   PlayedCardPayload,
 } from "../types";
+import { getCardPlayPosition, getCardPreviewSize } from "./settings";
 
 export const CARDS_BAR_WIDTH = 900;
 export const CARDS_BAR_NORMAL_HEIGHT = 248;
 export const CARDS_BAR_MINIMIZED_HEIGHT = 44;
-export const CARDS_BAR_HOVER_HEIGHT = 440;
 export const CARDS_BAR_DRAWER_HEIGHT = 590;
 
 export const CARD_PLAY_WIDTH = 286;
@@ -23,10 +29,13 @@ export const CARD_PLAY_HEIGHT = 446;
 interface PopoverStateRecord {
   status: "opening" | "open" | "closed";
   updatedAt: number;
+  position?: string;
 }
 
 const OPENING_GRACE_MS = 900;
 const ACK_TIMEOUT_MS = 220;
+
+let previewRequestSeq = 0;
 
 function readState(key: string): PopoverStateRecord | null {
   try {
@@ -39,7 +48,11 @@ function readState(key: string): PopoverStateRecord | null {
         parsed.status === "closed") &&
       typeof parsed.updatedAt === "number"
     ) {
-      return { status: parsed.status, updatedAt: parsed.updatedAt };
+      return {
+        status: parsed.status,
+        updatedAt: parsed.updatedAt,
+        position: typeof parsed.position === "string" ? parsed.position : undefined,
+      };
     }
     return null;
   } catch {
@@ -47,9 +60,17 @@ function readState(key: string): PopoverStateRecord | null {
   }
 }
 
-function writeState(key: string, status: "opening" | "open" | "closed"): void {
+function writeState(
+  key: string,
+  status: "opening" | "open" | "closed",
+  position?: string
+): void {
   try {
-    const record: PopoverStateRecord = { status, updatedAt: Date.now() };
+    const record: PopoverStateRecord = {
+      status,
+      updatedAt: Date.now(),
+      position,
+    };
     localStorage.setItem(key, JSON.stringify(record));
   } catch {
     // Ignore storage errors
@@ -101,6 +122,7 @@ export async function openCardsBarPopover(): Promise<void> {
 
 export async function closeCardsBarPopover(): Promise<void> {
   writeCardsBarState("closed");
+  void closeCardPreviewPopover();
   try {
     await OBR.popover.close(CARDS_POPOVER_ID);
   } catch {
@@ -117,12 +139,162 @@ export async function toggleCardsBarPopover(): Promise<boolean> {
   return true;
 }
 
+// ==================== LARGE CENTER CARD PREVIEW ====================
+
+export function writeCardPreviewState(
+  status: "opening" | "open" | "closed"
+): void {
+  writeState(CARD_PREVIEW_STATE_KEY, status);
+}
+
+export function storePendingCardPreview(payload: CardPreviewPayload): void {
+  try {
+    localStorage.setItem(CARD_PREVIEW_PENDING_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore
+  }
+}
+
+export function readPendingCardPreview(): CardPreviewPayload | null {
+  try {
+    const raw = localStorage.getItem(CARD_PREVIEW_PENDING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CardPreviewPayload;
+    if (
+      parsed &&
+      typeof parsed.id === "string" &&
+      parsed.card &&
+      typeof parsed.card.name === "string"
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function tryDeliverToOpenPreview(
+  payload: CardPreviewPayload
+): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    let unsub: (() => void) | null = null;
+
+    const finish = (acked: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      try {
+        unsub?.();
+      } catch {
+        // Ignore
+      }
+      resolve(acked);
+    };
+
+    const timer = window.setTimeout(() => finish(false), ACK_TIMEOUT_MS);
+
+    try {
+      unsub = OBR.broadcast.onMessage(CARD_PREVIEW_ACK_CHANNEL, (event) => {
+        const data = event.data as { id?: string } | undefined;
+        if (data && data.id === payload.id) {
+          finish(true);
+        }
+      });
+
+      void OBR.broadcast
+        .sendMessage(CARD_PREVIEW_CHANNEL, payload, { destination: "LOCAL" })
+        .catch(() => finish(false));
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+export async function showCardPreviewPopover(
+  payload: CardPreviewPayload
+): Promise<void> {
+  const seq = ++previewRequestSeq;
+  try {
+    storePendingCardPreview(payload);
+    const state = readState(CARD_PREVIEW_STATE_KEY);
+
+    if (
+      state?.status === "opening" &&
+      Date.now() - state.updatedAt < OPENING_GRACE_MS
+    ) {
+      await OBR.broadcast
+        .sendMessage(CARD_PREVIEW_CHANNEL, payload, { destination: "LOCAL" })
+        .catch(() => {});
+      return;
+    }
+
+    if (state?.status === "open") {
+      const delivered = await tryDeliverToOpenPreview(payload);
+      if (delivered || seq !== previewRequestSeq) {
+        return;
+      }
+    }
+
+    const [vw, vh] = await Promise.all([
+      OBR.viewport.getWidth(),
+      OBR.viewport.getHeight(),
+    ]);
+
+    if (seq !== previewRequestSeq) return;
+
+    const sizePref = getCardPreviewSize();
+    const desiredHeight = sizePref === "medium" ? 490 : 610;
+    const maxHeight = Math.max(280, vh - 44);
+    const height = Math.min(desiredHeight, maxHeight);
+    const width = Math.min(Math.round((height * 5) / 7), Math.max(200, vw - 32));
+
+    writeCardPreviewState("opening");
+
+    await OBR.popover.open({
+      id: CARD_PREVIEW_POPOVER_ID,
+      url: `/card-preview.html?id=${encodeURIComponent(payload.id)}`,
+      width: width + 16,
+      height: height + 16,
+      anchorReference: "POSITION",
+      anchorPosition: {
+        left: Math.round(vw / 2),
+        top: Math.round(vh / 2),
+      },
+      anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" },
+      transformOrigin: { horizontal: "CENTER", vertical: "CENTER" },
+      disableClickAway: true,
+      hidePaper: true,
+    });
+
+    // If user hovered off while popover.open was in flight, close immediately
+    if (seq !== previewRequestSeq) {
+      writeCardPreviewState("closed");
+      await OBR.popover.close(CARD_PREVIEW_POPOVER_ID).catch(() => {});
+    }
+  } catch (err) {
+    console.error("[Daggerheart Tracker] Failed to open card preview:", err);
+  }
+}
+
+export async function closeCardPreviewPopover(): Promise<void> {
+  previewRequestSeq += 1;
+  writeCardPreviewState("closed");
+  try {
+    await OBR.popover.close(CARD_PREVIEW_POPOVER_ID);
+  } catch {
+    // Ignore if already closed
+  }
+}
+
 // ==================== PLAYED CARD SHOWCASE ====================
 
 export function writeCardPlayState(
-  status: "opening" | "open" | "closed"
+  status: "opening" | "open" | "closed",
+  position?: string
 ): void {
-  writeState(CARD_PLAY_STATE_KEY, status);
+  writeState(CARD_PLAY_STATE_KEY, status, position);
 }
 
 export function storePendingPlayedCard(payload: PlayedCardPayload): void {
@@ -195,10 +367,12 @@ export async function showPlayedCardPopover(
 ): Promise<void> {
   try {
     storePendingPlayedCard(payload);
+    const pos = getCardPlayPosition();
     const state = readState(CARD_PLAY_STATE_KEY);
 
     if (
       state?.status === "opening" &&
+      state.position === pos &&
       Date.now() - state.updatedAt < OPENING_GRACE_MS
     ) {
       await OBR.broadcast
@@ -207,7 +381,7 @@ export async function showPlayedCardPopover(
       return;
     }
 
-    if (state?.status === "open") {
+    if (state?.status === "open" && state.position === pos) {
       const delivered = await tryDeliverToOpenCardPlay(payload);
       if (delivered) {
         return;
@@ -219,10 +393,13 @@ export async function showPlayedCardPopover(
       OBR.viewport.getHeight(),
     ]);
 
-    const height = Math.min(CARD_PLAY_HEIGHT, Math.max(320, vh - 40));
-    const width = Math.min(CARD_PLAY_WIDTH, Math.max(240, vw - 24));
+    const isCenter = pos === "center";
+    const desiredW = isCenter ? 344 : CARD_PLAY_WIDTH;
+    const desiredH = isCenter ? 526 : CARD_PLAY_HEIGHT;
+    const height = Math.min(desiredH, Math.max(320, vh - 40));
+    const width = Math.min(desiredW, Math.max(240, vw - 24));
 
-    writeCardPlayState("opening");
+    writeCardPlayState("opening", pos);
 
     await OBR.popover.open({
       id: CARD_PLAY_POPOVER_ID,
@@ -230,12 +407,15 @@ export async function showPlayedCardPopover(
       width,
       height,
       anchorReference: "POSITION",
-      anchorPosition: {
-        left: Math.max(16, vw - 20),
-        top: Math.max(16, vh - 20),
-      },
-      anchorOrigin: { horizontal: "RIGHT", vertical: "BOTTOM" },
-      transformOrigin: { horizontal: "RIGHT", vertical: "BOTTOM" },
+      anchorPosition: isCenter
+        ? { left: Math.round(vw / 2), top: Math.round(vh / 2) }
+        : { left: Math.max(16, vw - 20), top: Math.max(16, vh - 20) },
+      anchorOrigin: isCenter
+        ? { horizontal: "CENTER", vertical: "CENTER" }
+        : { horizontal: "RIGHT", vertical: "BOTTOM" },
+      transformOrigin: isCenter
+        ? { horizontal: "CENTER", vertical: "CENTER" }
+        : { horizontal: "RIGHT", vertical: "BOTTOM" },
       disableClickAway: true,
       hidePaper: true,
     });
