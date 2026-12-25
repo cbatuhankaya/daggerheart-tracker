@@ -4,6 +4,7 @@ import {
   CARDS_POPOVER_ID,
   PARTY_HUD_POPOVER_ID,
   PARTY_HUD_STATE_KEY,
+  PORTRAIT_EDITOR_POPOVER_ID,
 } from "../types";
 
 export type PartyHudLayout = "row" | "col";
@@ -12,8 +13,8 @@ export type PartyHudColSide = "left" | "right";
 const HUD_LAYOUT_KEY = "com.daggerheart.tracker/party-hud-layout";
 const HUD_COL_SIDE_KEY = "com.daggerheart.tracker/party-hud-col-side";
 
-export const PARTY_HUD_ROW_HEIGHT = 278;
-export const PARTY_HUD_COL_WIDTH = 252;
+export const PARTY_HUD_ROW_HEIGHT = 256;
+export const PARTY_HUD_COL_WIDTH = 246;
 
 interface HudStateRecord {
   status: "opening" | "open" | "closed";
@@ -99,7 +100,7 @@ function computePopoverGeometry(
   if (layout === "col") {
     const width = Math.min(PARTY_HUD_COL_WIDTH, Math.max(200, vw - 24));
     const maxHeight = Math.max(220, vh - 24);
-    const desiredHeight = count * 204 + 20;
+    const desiredHeight = count * 184 + 34;
     const height = Math.min(desiredHeight, maxHeight);
     const isLeft = colSide === "left";
 
@@ -208,8 +209,56 @@ export async function repositionPartyHudPopover(
 
 export async function closePartyHudPopover(): Promise<void> {
   writePartyHudState("closed");
+  void closePortraitEditorPopover();
   try {
     await OBR.popover.close(PARTY_HUD_POPOVER_ID);
+  } catch {
+    // Ignore if already closed
+  }
+}
+
+export async function openPortraitEditorPopover(
+  tokenId: string,
+  aspectRatio: number
+): Promise<void> {
+  try {
+    const [vw, vh] = await Promise.all([
+      OBR.viewport.getWidth(),
+      OBR.viewport.getHeight(),
+    ]);
+
+    const width = Math.min(760, Math.max(460, vw - 40));
+    const height = Math.min(600, Math.max(400, vh - 40));
+    const safeRatio =
+      Number.isFinite(aspectRatio) && aspectRatio > 0.25 && aspectRatio < 4
+        ? aspectRatio.toFixed(4)
+        : "0.9500";
+
+    await OBR.popover.open({
+      id: PORTRAIT_EDITOR_POPOVER_ID,
+      url: `/portrait-editor.html?token=${encodeURIComponent(
+        tokenId
+      )}&ar=${encodeURIComponent(safeRatio)}`,
+      width,
+      height,
+      anchorReference: "POSITION",
+      anchorPosition: {
+        left: Math.round(vw / 2),
+        top: Math.round(vh / 2),
+      },
+      anchorOrigin: { horizontal: "CENTER", vertical: "CENTER" },
+      transformOrigin: { horizontal: "CENTER", vertical: "CENTER" },
+      disableClickAway: true,
+      hidePaper: true,
+    });
+  } catch (err) {
+    console.error("[Daggerheart Tracker] Failed to open Portrait Editor:", err);
+  }
+}
+
+export async function closePortraitEditorPopover(): Promise<void> {
+  try {
+    await OBR.popover.close(PORTRAIT_EDITOR_POPOVER_ID);
   } catch {
     // Ignore if already closed
   }

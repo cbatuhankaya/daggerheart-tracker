@@ -20,6 +20,7 @@ export const CARD_PLAY_LOCAL_CHANNEL = `${EXTENSION_ID}/card-play-local`;
 export const CARD_PLAY_ACK_CHANNEL = `${EXTENSION_ID}/card-play-ack`;
 export const CARD_PREVIEW_CHANNEL = `${EXTENSION_ID}/card-preview`;
 export const CARD_PREVIEW_ACK_CHANNEL = `${EXTENSION_ID}/card-preview-ack`;
+export const PORTRAIT_UPDATE_CHANNEL = `${EXTENSION_ID}/portrait-update`;
 export const START_ATTACK_CHANNEL = `${EXTENSION_ID}/start-attack`;
 export const GM_ACTION_CHANNEL = `${EXTENSION_ID}/gm-action`;
 
@@ -29,6 +30,7 @@ export const CARDS_POPOVER_ID = `${EXTENSION_ID}/cards-bar`;
 export const CARD_PLAY_POPOVER_ID = `${EXTENSION_ID}/card-play-toast`;
 export const CARD_PREVIEW_POPOVER_ID = `${EXTENSION_ID}/card-preview`;
 export const PARTY_HUD_POPOVER_ID = `${EXTENSION_ID}/party-hud`;
+export const PORTRAIT_EDITOR_POPOVER_ID = `${EXTENSION_ID}/portrait-editor`;
 export const TARGET_TOOL_ID = `${EXTENSION_ID}/target-tool`;
 export const TARGET_MODE_ID = `${EXTENSION_ID}/target-mode`;
 

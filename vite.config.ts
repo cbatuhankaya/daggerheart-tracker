@@ -21,6 +21,7 @@ export default defineConfig({
         cardPlay: resolve(__dirname, "card-play.html"),
         cardPreview: resolve(__dirname, "card-preview.html"),
         partyHud: resolve(__dirname, "party-hud.html"),
+        portraitEditor: resolve(__dirname, "portrait-editor.html"),
       },
     },
   },
