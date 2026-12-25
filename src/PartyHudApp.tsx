@@ -33,12 +33,12 @@ type PoolKey = "hp" | "stress" | "armor" | "hope";
 
 interface PortraitCropConfig {
   dataUrl?: string;
-  x: number; // % offset from center (-50..50)
-  y: number; // % offset from center (-50..50)
-  zoom: number; // scale multiplier (0.6..3.0)
+  x: number; // pixel offset from center (-400..400)
+  y: number; // pixel offset from center (-400..400)
+  zoom: number; // scale multiplier (0.35..4.0)
 }
 
-const PORTRAIT_CONFIGS_KEY = "com.daggerheart.tracker/hud-portraits-v1";
+const PORTRAIT_CONFIGS_KEY = "com.daggerheart.tracker/hud-portraits-v2";
 
 function loadPortraitConfigs(): Record<string, PortraitCropConfig> {
   try {
@@ -166,6 +166,9 @@ export const PartyHudApp: React.FC = () => {
 
   const [portraits, setPortraits] =
     useState<Record<string, PortraitCropConfig>>(loadPortraitConfigs);
+  const [imgOrient, setImgOrient] = useState<
+    Record<string, "tall" | "wide">
+  >({});
   const [dragFileTokenId, setDragFileTokenId] = useState<string | null>(null);
 
   const layoutRef = useRef(layout);
@@ -185,8 +188,6 @@ export const PartyHudApp: React.FC = () => {
     startY: number;
     origX: number;
     origY: number;
-    width: number;
-    height: number;
     pointerId: number;
     el: HTMLElement;
   } | null>(null);
@@ -286,15 +287,19 @@ export const PartyHudApp: React.FC = () => {
     })();
   }, [obrReady, layout, colSide, pcs.length]);
 
-  // Global pointer pan handlers for Edit Portraits mode
+  // Global pointer pan handlers for Edit Portraits mode (1:1 pixel dragging)
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const pan = panStateRef.current;
       if (!pan || e.pointerId !== pan.pointerId) return;
-      const dxPct = ((e.clientX - pan.startX) / Math.max(1, pan.width)) * 100;
-      const dyPct = ((e.clientY - pan.startY) / Math.max(1, pan.height)) * 100;
-      const nextX = Math.max(-75, Math.min(75, pan.origX + dxPct));
-      const nextY = Math.max(-75, Math.min(75, pan.origY + dyPct));
+      const nextX = Math.max(
+        -500,
+        Math.min(500, Math.round(pan.origX + (e.clientX - pan.startX)))
+      );
+      const nextY = Math.max(
+        -500,
+        Math.min(500, Math.round(pan.origY + (e.clientY - pan.startY)))
+      );
 
       setPortraits((prev) => {
         const cur = prev[pan.tokenId] ?? { x: 0, y: 0, zoom: 1 };
@@ -503,63 +508,12 @@ export const PartyHudApp: React.FC = () => {
                     )
                   : 0;
 
-              return (
+                  return (
                 <div
                   key={pc.tokenId}
                   className={`stream-pc-frame ${
                     dragFileTokenId === pc.tokenId ? "is-file-over" : ""
                   }`}
-                  onDragOver={(e) => {
-                    if (!editMode) return;
-                    e.preventDefault();
-                    setDragFileTokenId(pc.tokenId);
-                  }}
-                  onDragLeave={() => {
-                    if (dragFileTokenId === pc.tokenId) {
-                      setDragFileTokenId(null);
-                    }
-                  }}
-                  onDrop={(e) => {
-                    if (!editMode) return;
-                    e.preventDefault();
-                    setDragFileTokenId(null);
-                    const file = e.dataTransfer.files?.[0];
-                    if (file) {
-                      void handleUploadFile(pc.tokenId, file);
-                    }
-                  }}
-                  onWheel={(e) => {
-                    if (!editMode) return;
-                    e.preventDefault();
-                    const step = e.deltaY < 0 ? 0.08 : -0.08;
-                    const nextZoom = Math.max(
-                      0.6,
-                      Math.min(3.2, Number((crop.zoom + step).toFixed(2)))
-                    );
-                    updatePortrait(pc.tokenId, { zoom: nextZoom });
-                  }}
-                  onPointerDown={(e) => {
-                    if (!editMode || e.button !== 0) return;
-                    const tgt = e.target as HTMLElement | null;
-                    if (tgt?.closest("button")) return;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    try {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                    } catch {
-                      // Ignore
-                    }
-                    panStateRef.current = {
-                      tokenId: pc.tokenId,
-                      startX: e.clientX,
-                      startY: e.clientY,
-                      origX: crop.x,
-                      origY: crop.y,
-                      width: rect.width,
-                      height: rect.height,
-                      pointerId: e.pointerId,
-                      el: e.currentTarget,
-                    };
-                  }}
                 >
                   {/* Seamless metallic divider pillar between adjacent frames */}
                   {idx > 0 && (
@@ -570,165 +524,258 @@ export const PartyHudApp: React.FC = () => {
                     </>
                   )}
 
-                  {/* Portrait Artwork (pan + zoom transform) */}
-                  <img
-                    src={imgSrc}
-                    alt={stats.name}
-                    draggable={false}
-                    className="stream-pc-portrait"
-                    style={{
-                      transform: `translate(${crop.x}%, ${crop.y}%) scale(${crop.zoom})`,
+                  {/* TOP DEDICATED PORTRAIT VIEWPORT (100% unobstructed; full uncropped image pans smoothly inside!) */}
+                  <div
+                    className="stream-portrait-viewport"
+                    onDragOver={(e) => {
+                      if (!editMode) return;
+                      e.preventDefault();
+                      setDragFileTokenId(pc.tokenId);
                     }}
-                  />
+                    onDragLeave={() => {
+                      if (dragFileTokenId === pc.tokenId) {
+                        setDragFileTokenId(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (!editMode) return;
+                      e.preventDefault();
+                      setDragFileTokenId(null);
+                      const file = e.dataTransfer.files?.[0];
+                      if (file) {
+                        void handleUploadFile(pc.tokenId, file);
+                      }
+                    }}
+                    onWheel={(e) => {
+                      if (!editMode) return;
+                      e.preventDefault();
+                      const step = e.deltaY < 0 ? 0.08 : -0.08;
+                      const nextZoom = Math.max(
+                        0.35,
+                        Math.min(4.0, Number((crop.zoom + step).toFixed(2)))
+                      );
+                      updatePortrait(pc.tokenId, { zoom: nextZoom });
+                    }}
+                    onPointerDown={(e) => {
+                      if (!editMode || e.button !== 0) return;
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // Ignore
+                      }
+                      panStateRef.current = {
+                        tokenId: pc.tokenId,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        origX: crop.x,
+                        origY: crop.y,
+                        pointerId: e.pointerId,
+                        el: e.currentTarget,
+                      };
+                    }}
+                  >
+                    <img
+                      src={imgSrc}
+                      alt={stats.name}
+                      draggable={false}
+                      className={`stream-pc-portrait is-${
+                        imgOrient[pc.tokenId] || "tall"
+                      }`}
+                      onLoad={(e) => {
+                        const im = e.currentTarget;
+                        const mode =
+                          im.naturalWidth > im.naturalHeight ? "wide" : "tall";
+                        setImgOrient((prev) =>
+                          prev[pc.tokenId] === mode
+                            ? prev
+                            : { ...prev, [pc.tokenId]: mode }
+                        );
+                      }}
+                      style={{
+                        transform: `translate(calc(-50% + ${crop.x}px), calc(-50% + ${crop.y}px)) scale(${crop.zoom})`,
+                      }}
+                    />
 
-                  {/* Dark fantasy bottom vignette for crisp contrast */}
-                  <div className="stream-pc-vignette" />
+                    {/* Inner ornate gold filigree & 4 corner flourishes */}
+                    <div className="stream-pc-filigree">
+                      <span className="sh-corner tl">
+                        <CornerFiligree />
+                      </span>
+                      <span className="sh-corner tr">
+                        <CornerFiligree />
+                      </span>
+                      <span className="sh-corner bl">
+                        <CornerFiligree />
+                      </span>
+                      <span className="sh-corner br">
+                        <CornerFiligree />
+                      </span>
+                    </div>
 
-                  {/* Inner ornate gold filigree & 4 corner flourishes */}
-                  <div className="stream-pc-filigree">
-                    <span className="sh-corner tl">
-                      <CornerFiligree />
-                    </span>
-                    <span className="sh-corner tr">
-                      <CornerFiligree />
-                    </span>
-                    <span className="sh-corner bl">
-                      <CornerFiligree />
-                    </span>
-                    <span className="sh-corner br">
-                      <CornerFiligree />
-                    </span>
+                    {/* Optional Evasion badge top-right */}
+                    {showEvasion && !editMode && (
+                      <div className="stream-eva-badge" title="Evasion">
+                        <EvasionIcon size={10} />
+                        <span>{stats.evasionOrDifficulty}</span>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Optional Evasion badge top-right */}
-                  {showEvasion && !editMode && (
-                    <div className="stream-eva-badge" title="Evasion">
-                      <EvasionIcon size={10} />
-                      <span>{stats.evasionOrDifficulty}</span>
-                    </div>
-                  )}
-
-                  {/* Interactive Portrait Edit Overlay (only visible in Edit mode) */}
-                  {editMode && (
-                    <div className="stream-edit-overlay">
-                      <div className="stream-edit-hint">
-                        Drag to move · Scroll to zoom · Drop image
-                      </div>
-                      <div className="stream-edit-btns">
-                        <button
-                          type="button"
-                          className="sh-edit-btn primary"
-                          onClick={() => {
-                            uploadTargetTokenRef.current = pc.tokenId;
-                            fileInputRef.current?.click();
-                          }}
-                        >
-                          Image
-                        </button>
-                        {(crop.dataUrl ||
-                          crop.x !== 0 ||
-                          crop.y !== 0 ||
-                          crop.zoom !== 1) && (
+                  {/* DEDICATED BOTTOM PLAQUE (never covers the portrait!) */}
+                  <div className="stream-pc-footer">
+                    {editMode ? (
+                      <div className="stream-footer-edit-row">
+                        <span className="stream-pc-name is-compact" title={stats.name}>
+                          {stats.name}
+                        </span>
+                        <div className="stream-edit-btns">
+                          <button
+                            type="button"
+                            className="sh-edit-btn primary"
+                            onClick={() => {
+                              uploadTargetTokenRef.current = pc.tokenId;
+                              fileInputRef.current?.click();
+                            }}
+                          >
+                            Image
+                          </button>
                           <button
                             type="button"
                             className="sh-edit-btn"
-                            onClick={() => resetPortrait(pc.tokenId)}
+                            title="Zoom Out"
+                            onClick={() =>
+                              updatePortrait(pc.tokenId, {
+                                zoom: Math.max(
+                                  0.35,
+                                  Number((crop.zoom - 0.12).toFixed(2))
+                                ),
+                              })
+                            }
                           >
-                            Reset
+                            −
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            className="sh-edit-btn"
+                            title="Zoom In"
+                            onClick={() =>
+                              updatePortrait(pc.tokenId, {
+                                zoom: Math.min(
+                                  4.0,
+                                  Number((crop.zoom + 0.12).toFixed(2))
+                                ),
+                              })
+                            }
+                          >
+                            +
+                          </button>
+                          {(crop.dataUrl ||
+                            crop.x !== 0 ||
+                            crop.y !== 0 ||
+                            crop.zoom !== 1) && (
+                            <button
+                              type="button"
+                              className="sh-edit-btn"
+                              onClick={() => resetPortrait(pc.tokenId)}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                        <div className="stream-edit-subhint">
+                          Drag portrait · Scroll to zoom · Drop file
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    ) : (
+                      <>
+                        <div className="stream-pc-name" title={stats.name}>
+                          {stats.name}
+                        </div>
 
-                  {/* Bottom Nameplate + Interactive HP Bar + Stress / Armor / Hope */}
-                  <div className="stream-pc-footer">
-                    <div className="stream-pc-name" title={stats.name}>
-                      {stats.name}
-                    </div>
+                        {/* HP Bar (Left click -1, Right click +1) */}
+                        <button
+                          type="button"
+                          className="stream-hp-bar-btn"
+                          title="HP — Left click: -1 · Right click: +1"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            adjustPool(pc.tokenId, "hp", -1);
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            adjustPool(pc.tokenId, "hp", +1);
+                          }}
+                        >
+                          <span
+                            className="stream-hp-fill"
+                            style={{ width: `${hpPct}%` }}
+                          />
+                          <span className="stream-hp-text">
+                            {stats.hp.current} / {stats.hp.max}
+                          </span>
+                        </button>
 
-                    {/* HP Bar (Left click -1, Right click +1) */}
-                    <button
-                      type="button"
-                      className="stream-hp-bar-btn"
-                      title="HP — Left click: -1 · Right click: +1"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        adjustPool(pc.tokenId, "hp", -1);
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        adjustPool(pc.tokenId, "hp", +1);
-                      }}
-                    >
-                      <span
-                        className="stream-hp-fill"
-                        style={{ width: `${hpPct}%` }}
-                      />
-                      <span className="stream-hp-text">
-                        {stats.hp.current} / {stats.hp.max}
-                      </span>
-                    </button>
+                        {/* Resources: Stress, Armor, Hope (Left click -1, Right click +1) */}
+                        <div className="stream-res-row">
+                          <button
+                            type="button"
+                            className="stream-res-pill stress"
+                            title="Stress — Left click: -1 · Right click: +1"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "stress", -1);
+                            }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "stress", +1);
+                            }}
+                          >
+                            <StressIcon size={11} />
+                            <span>
+                              {stats.stress.current}/{stats.stress.max}
+                            </span>
+                          </button>
 
-                    {/* Resources: Stress, Armor, Hope (Left click -1, Right click +1) */}
-                    <div className="stream-res-row">
-                      <button
-                        type="button"
-                        className="stream-res-pill stress"
-                        title="Stress — Left click: -1 · Right click: +1"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "stress", -1);
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "stress", +1);
-                        }}
-                      >
-                        <StressIcon size={11} />
-                        <span>
-                          {stats.stress.current}/{stats.stress.max}
-                        </span>
-                      </button>
+                          <button
+                            type="button"
+                            className="stream-res-pill armor"
+                            title="Armor — Left click: -1 · Right click: +1"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "armor", -1);
+                            }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "armor", +1);
+                            }}
+                          >
+                            <ArmorIcon size={11} />
+                            <span>
+                              {stats.armor.current}/{stats.armor.max}
+                            </span>
+                          </button>
 
-                      <button
-                        type="button"
-                        className="stream-res-pill armor"
-                        title="Armor — Left click: -1 · Right click: +1"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "armor", -1);
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "armor", +1);
-                        }}
-                      >
-                        <ArmorIcon size={11} />
-                        <span>
-                          {stats.armor.current}/{stats.armor.max}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        className="stream-res-pill hope"
-                        title="Hope — Left click: -1 · Right click: +1"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "hope", -1);
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "hope", +1);
-                        }}
-                      >
-                        <HopeIcon size={11} />
-                        <span>
-                          {stats.hope.current}/{stats.hope.max}
-                        </span>
-                      </button>
-                    </div>
+                          <button
+                            type="button"
+                            className="stream-res-pill hope"
+                            title="Hope — Left click: -1 · Right click: +1"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "hope", -1);
+                            }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "hope", +1);
+                            }}
+                          >
+                            <HopeIcon size={11} />
+                            <span>
+                              {stats.hope.current}/{stats.hope.max}
+                            </span>
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               );

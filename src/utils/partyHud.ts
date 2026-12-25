@@ -12,7 +12,7 @@ export type PartyHudColSide = "left" | "right";
 const HUD_LAYOUT_KEY = "com.daggerheart.tracker/party-hud-layout";
 const HUD_COL_SIDE_KEY = "com.daggerheart.tracker/party-hud-col-side";
 
-export const PARTY_HUD_ROW_HEIGHT = 228;
+export const PARTY_HUD_ROW_HEIGHT = 278;
 export const PARTY_HUD_COL_WIDTH = 252;
 
 interface HudStateRecord {
@@ -98,8 +98,8 @@ function computePopoverGeometry(
 
   if (layout === "col") {
     const width = Math.min(PARTY_HUD_COL_WIDTH, Math.max(200, vw - 24));
-    const maxHeight = Math.max(200, vh - 28);
-    const desiredHeight = count * 174 + 16;
+    const maxHeight = Math.max(220, vh - 24);
+    const desiredHeight = count * 204 + 20;
     const height = Math.min(desiredHeight, maxHeight);
     const isLeft = colSide === "left";
 
