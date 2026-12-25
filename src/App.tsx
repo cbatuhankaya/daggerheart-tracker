@@ -790,11 +790,13 @@ export const App: React.FC = () => {
   const handleToggleCards = async () => {
     const nextOpen = await toggleCardsBarPopover();
     setCardsBarOpen(nextOpen);
+    if (nextOpen) setPartyHudOpen(false);
   };
 
   const handleTogglePartyHud = async () => {
     const nextOpen = await togglePartyHudPopover();
     setPartyHudOpen(nextOpen);
+    if (nextOpen) setCardsBarOpen(false);
   };
 
   const handleUpdateSceneSettings = async (patch: Partial<SceneSettings>) => {
@@ -1274,7 +1276,7 @@ export const App: React.FC = () => {
               <div className="settings-info">
                 <span className="settings-label">Party HUD (OBS)</span>
                 <span className="settings-desc">
-                  Fixed vertical PC stat window (HP, Stress, Armor, Hope)
+                  Ornate Row/Col PC portrait bar with live HP, Stress, Armor &amp; Hope
                 </span>
               </div>
               <button

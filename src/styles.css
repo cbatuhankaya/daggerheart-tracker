@@ -4113,212 +4113,481 @@ input[type="number"] {
   box-shadow: 0 0 6px #4ade80;
 }
 
-/* ==================== OBS VERTICAL PARTY HUD ==================== */
-.party-hud-shell {
+/* ==================== INTERACTIVE ORNATE STREAM PARTY HUD ==================== */
+.stream-hud-root {
+  position: relative;
   width: 100%;
-  background: rgba(13, 16, 24, 0.94);
-  border: 1.5px solid #2a3347;
-  border-radius: 10px;
+  height: 100%;
   padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
+  background: transparent;
   user-select: none;
 }
 
-.party-hud-shell.is-chroma {
+.stream-hud-root.is-chroma {
   background: #00ff00;
-  border-color: #00ff00;
-  border-radius: 0;
-  box-shadow: none;
 }
 
-.party-hud-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 0 2px 3px 4px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.party-hud-shell.is-chroma .party-hud-header {
-  border-bottom: none;
-  opacity: 0.25;
-  transition: opacity 0.15s ease;
-}
-
-.party-hud-shell.is-chroma:hover .party-hud-header {
-  opacity: 1;
-}
-
-.party-hud-title {
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.9px;
-  color: #94a3b8;
-}
-
-.party-hud-shell.is-chroma .party-hud-title {
-  color: #0f172a;
-}
-
-.party-hud-controls {
+/* Hover-only control toolbar (invisible when mouse leaves so OBS captures spotless frames) */
+.stream-hud-toolbar {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 60;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 3px 5px;
+  border-radius: 7px;
+  background: rgba(11, 14, 22, 0.92);
+  border: 1px solid rgba(232, 194, 110, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.8);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
 }
 
-.party-hud-btn {
-  height: 19px;
-  padding: 0 6px;
+.stream-hud-root:hover .stream-hud-toolbar,
+.stream-hud-root.is-editing .stream-hud-toolbar {
+  opacity: 1;
+  pointer-events: all;
+}
+
+.sh-btn {
+  height: 20px;
+  padding: 0 7px;
   border-radius: 4px;
   border: 1px solid #334155;
-  background: #1a2132;
-  color: #cbd5e1;
-  font-size: 9.5px;
+  background: #1a2030;
+  color: #e2e8f0;
+  font-size: 10px;
   font-weight: 800;
   cursor: pointer;
+  line-height: 1;
 }
 
-.party-hud-btn:hover {
-  border-color: #60a5fa;
+.sh-btn:hover {
+  border-color: #f4d88c;
   color: #ffffff;
 }
 
-.party-hud-btn.active {
+.sh-btn.is-active {
   background: #1d4ed8;
   border-color: #60a5fa;
   color: #ffffff;
 }
 
-.party-hud-btn.active-chroma {
+.sh-btn.is-edit-active {
+  background: #ca8a04;
+  border-color: #fef08a;
+  color: #111827;
+}
+
+.sh-btn.is-chroma-active {
   background: #15803d;
   border-color: #4ade80;
   color: #ffffff;
 }
 
-.party-hud-empty {
-  padding: 16px 8px;
+.sh-btn.sh-close {
+  padding: 0 6px;
+  font-size: 13px;
+}
+
+/* Sculpted obsidian & antique-gold outer housing */
+.stream-hud-housing {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #090b12;
+  padding: 5px;
+  border: 2px solid #c99b44;
+  border-top-color: #f6e09e;
+  border-bottom-color: #7d5b20;
+  border-radius: 5px;
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 245, 204, 0.45),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.9);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.stream-hud-top-rail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(
+    90deg,
+    #7b581e 0%,
+    #e5be66 15%,
+    #fff2c6 30%,
+    #b88937 50%,
+    #fff2c6 70%,
+    #e5be66 85%,
+    #7b581e 100%
+  );
+  z-index: 30;
+  pointer-events: none;
+}
+
+.stream-hud-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
-  font-size: 11.5px;
-  font-weight: 600;
+  padding: 16px;
+  font-size: 12px;
+  font-weight: 700;
   color: var(--text-muted);
 }
 
-.party-hud-list {
+/* Seamless zero-gap grid (Row = 5 side-by-side, Col = 5 stacked) */
+.stream-hud-grid {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  gap: 0;
+  background: #0b0e16;
+}
+
+.stream-pc-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #1d2438 0%, #0d1018 75%);
+}
+
+.stream-hud-root.is-editing .stream-pc-frame {
+  cursor: grab;
+}
+
+.stream-hud-root.is-editing .stream-pc-frame:active {
+  cursor: grabbing;
+}
+
+.stream-pc-frame.is-file-over {
+  box-shadow: inset 0 0 0 3px #facc15;
+}
+
+/* Seamless sculpted divider pillars between touching frames */
+.stream-hud-root.is-row .stream-divider-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  background: linear-gradient(
+    90deg,
+    #1b1206 0%,
+    #a97c2f 22%,
+    #fce9ad 50%,
+    #a97c2f 78%,
+    #1b1206 100%
+  );
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.9);
+  z-index: 25;
+  pointer-events: none;
+}
+
+.stream-hud-root.is-col .stream-divider-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -3px;
+  height: 6px;
+  background: linear-gradient(
+    180deg,
+    #1b1206 0%,
+    #a97c2f 22%,
+    #fce9ad 50%,
+    #a97c2f 78%,
+    #1b1206 100%
+  );
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.9);
+  z-index: 25;
+  pointer-events: none;
+}
+
+.stream-divider-gem {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, #fff5cc 0%, #d4a64a 55%, #6d4c16 100%);
+  border: 1px solid #1d1407;
+  z-index: 28;
+  pointer-events: none;
+}
+
+.stream-hud-root.is-row .stream-divider-gem.a {
+  left: -4.5px;
+  top: 3px;
+}
+
+.stream-hud-root.is-row .stream-divider-gem.b {
+  left: -4.5px;
+  bottom: 3px;
+}
+
+.stream-hud-root.is-col .stream-divider-gem.a {
+  top: -4.5px;
+  left: 3px;
+}
+
+.stream-hud-root.is-col .stream-divider-gem.b {
+  top: -4.5px;
+  right: 3px;
+}
+
+/* Character portrait with smooth pan/zoom */
+.stream-pc-portrait {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 22%;
+  transform-origin: center center;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.stream-pc-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(6, 8, 14, 0.35) 0%,
+      rgba(6, 8, 14, 0) 24%,
+      rgba(6, 8, 14, 0.1) 52%,
+      rgba(6, 8, 14, 0.93) 100%
+    ),
+    radial-gradient(ellipse at center, transparent 58%, rgba(5, 7, 12, 0.55) 100%);
+  z-index: 8;
+  pointer-events: none;
+}
+
+/* Inner gold filigree & crisp unstretched 4-corner flourishes */
+.stream-pc-filigree {
+  position: absolute;
+  inset: 4px;
+  border: 1px solid rgba(236, 198, 114, 0.72);
+  box-shadow: inset 0 0 0 2.5px rgba(9, 11, 18, 0.45);
+  z-index: 12;
+  pointer-events: none;
+}
+
+.sh-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
+.sh-corner.tl {
+  top: -1px;
+  left: -1px;
+}
+
+.sh-corner.tr {
+  top: -1px;
+  right: -1px;
+  transform: scaleX(-1);
+}
+
+.sh-corner.bl {
+  bottom: -1px;
+  left: -1px;
+  transform: scaleY(-1);
+}
+
+.sh-corner.br {
+  bottom: -1px;
+  right: -1px;
+  transform: scale(-1, -1);
+}
+
+.stream-eva-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(11, 15, 26, 0.88);
+  border: 1px solid rgba(96, 165, 250, 0.55);
+  color: #bfdbfe;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+/* Interactive Portrait Edit Overlay */
+.stream-edit-overlay {
+  position: absolute;
+  inset: 6px 6px auto 6px;
+  z-index: 24;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 6px;
+  background: rgba(10, 13, 22, 0.78);
+  border: 1px dashed rgba(250, 204, 21, 0.65);
+  backdrop-filter: blur(2px);
+}
+
+.stream-edit-hint {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #fef08a;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.stream-edit-btns {
+  display: flex;
+  align-items: center;
   gap: 5px;
 }
 
-.party-hud-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: #161b28;
-  border: 1px solid #2b3449;
-  border-left: 3px solid var(--pc);
-  border-radius: 8px;
+.sh-edit-btn {
+  border: 1px solid #475569;
+  background: #1e2433;
+  color: #e2e8f0;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
 }
 
-.party-hud-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1.5px solid #334155;
-  background: #0d1017;
-  flex-shrink: 0;
+.sh-edit-btn.primary {
+  background: #4f46e5;
+  border-color: #818cf8;
+  color: #ffffff;
 }
 
-.party-hud-info {
-  flex: 1;
-  min-width: 0;
+/* Bottom Nameplate + Interactive HP Bar + Stress / Armor / Hope */
+.stream-pc-footer {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 7px;
+  z-index: 20;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.party-hud-name-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.party-hud-name {
+.stream-pc-name {
+  text-align: center;
+  font-family: "Cinzel", Georgia, "Times New Roman", serif;
   font-size: 12.5px;
   font-weight: 800;
-  color: #ffffff;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: #fbf0d2;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.98), 0 0 8px rgba(0, 0, 0, 0.95);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.party-hud-eva {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 10.5px;
-  font-weight: 800;
-  color: #93c5fd;
-  background: rgba(59, 130, 246, 0.16);
-  border: 1px solid rgba(59, 130, 246, 0.4);
+.stream-hp-bar-btn {
+  position: relative;
+  width: 100%;
+  height: 16px;
   border-radius: 4px;
-  padding: 0 5px;
-  flex-shrink: 0;
-}
-
-.party-hud-hp-bar-wrap {
-  width: 100%;
-}
-
-.party-hud-hp-track {
-  width: 100%;
-  height: 5px;
-  border-radius: 99px;
-  background: #273044;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  background: rgba(15, 18, 28, 0.88);
   overflow: hidden;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
 }
 
-.party-hud-hp-fill {
-  height: 100%;
-  border-radius: 99px;
-  background: linear-gradient(90deg, #dc2626, #ef4444);
+.stream-hp-bar-btn:hover {
+  border-color: #fca5a5;
+  filter: brightness(1.1);
+}
+
+.stream-hp-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #991b1b, #dc2626 65%, #ef4444);
   transition: width 0.2s ease;
 }
 
-.party-hud-stats-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.ph-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 11.5px;
-  font-weight: 800;
+.stream-hp-text {
+  position: relative;
+  z-index: 2;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
   font-variant-numeric: tabular-nums;
 }
 
-.ph-stat.hp {
-  color: #fca5a5;
+.stream-res-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
 }
 
-.ph-stat.stress {
+.stream-res-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(12, 15, 24, 0.88);
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.stream-res-pill:hover {
+  background: rgba(28, 35, 52, 0.95);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.stream-res-pill.stress {
   color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.38);
 }
 
-.ph-stat.armor {
+.stream-res-pill.armor {
   color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.38);
 }
 
-.ph-stat.hope {
+.stream-res-pill.hope {
   color: #facc15;
+  border-color: rgba(250, 204, 21, 0.45);
 }

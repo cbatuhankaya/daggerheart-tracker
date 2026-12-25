@@ -1,8 +1,19 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { PARTY_HUD_POPOVER_ID, PARTY_HUD_STATE_KEY } from "../types";
+import {
+  CARDS_BAR_STATE_KEY,
+  CARDS_POPOVER_ID,
+  PARTY_HUD_POPOVER_ID,
+  PARTY_HUD_STATE_KEY,
+} from "../types";
 
-export const PARTY_HUD_WIDTH = 296;
-export const PARTY_HUD_DEFAULT_HEIGHT = 440;
+export type PartyHudLayout = "row" | "col";
+export type PartyHudColSide = "left" | "right";
+
+const HUD_LAYOUT_KEY = "com.daggerheart.tracker/party-hud-layout";
+const HUD_COL_SIDE_KEY = "com.daggerheart.tracker/party-hud-col-side";
+
+export const PARTY_HUD_ROW_HEIGHT = 228;
+export const PARTY_HUD_COL_WIDTH = 252;
 
 interface HudStateRecord {
   status: "opening" | "open" | "closed";
@@ -44,30 +55,123 @@ export function isPartyHudReportedOpen(): boolean {
   return s?.status === "open" || s?.status === "opening";
 }
 
-export async function openPartyHudPopover(): Promise<void> {
+export function getSavedPartyHudLayout(): PartyHudLayout {
   try {
+    return localStorage.getItem(HUD_LAYOUT_KEY) === "col" ? "col" : "row";
+  } catch {
+    return "row";
+  }
+}
+
+export function savePartyHudLayout(layout: PartyHudLayout): void {
+  try {
+    localStorage.setItem(HUD_LAYOUT_KEY, layout);
+  } catch {
+    // Ignore
+  }
+}
+
+export function getSavedPartyHudColSide(): PartyHudColSide {
+  try {
+    return localStorage.getItem(HUD_COL_SIDE_KEY) === "left" ? "left" : "right";
+  } catch {
+    return "right";
+  }
+}
+
+export function savePartyHudColSide(side: PartyHudColSide): void {
+  try {
+    localStorage.setItem(HUD_COL_SIDE_KEY, side);
+  } catch {
+    // Ignore
+  }
+}
+
+function computePopoverGeometry(
+  vw: number,
+  vh: number,
+  layout: PartyHudLayout,
+  colSide: PartyHudColSide,
+  pcCount: number
+) {
+  const count = Math.max(1, Math.min(8, pcCount || 5));
+
+  if (layout === "col") {
+    const width = Math.min(PARTY_HUD_COL_WIDTH, Math.max(200, vw - 24));
+    const maxHeight = Math.max(200, vh - 28);
+    const desiredHeight = count * 174 + 16;
+    const height = Math.min(desiredHeight, maxHeight);
+    const isLeft = colSide === "left";
+
+    return {
+      width,
+      height,
+      anchorPosition: {
+        left: isLeft ? 10 : Math.max(10, vw - 10),
+        top: Math.round(vh / 2),
+      },
+      anchorOrigin: {
+        horizontal: isLeft ? ("LEFT" as const) : ("RIGHT" as const),
+        vertical: "CENTER" as const,
+      },
+      transformOrigin: {
+        horizontal: isLeft ? ("LEFT" as const) : ("RIGHT" as const),
+        vertical: "CENTER" as const,
+      },
+    };
+  }
+
+  // Row (Horizontal) — bottom-center (same anchor slot as Cards bar, never overlaps Tracker or 3D Dice)
+  const desiredWidth = count * 226 + 16;
+  const maxWidth = Math.max(460, vw - 24);
+  const width = Math.min(desiredWidth, Math.min(1260, maxWidth));
+  const height = Math.min(PARTY_HUD_ROW_HEIGHT, Math.max(160, vh - 28));
+
+  return {
+    width,
+    height,
+    anchorPosition: {
+      left: Math.round(vw / 2),
+      top: Math.max(24, vh - 6),
+    },
+    anchorOrigin: { horizontal: "CENTER" as const, vertical: "BOTTOM" as const },
+    transformOrigin: { horizontal: "CENTER" as const, vertical: "BOTTOM" as const },
+  };
+}
+
+export async function openPartyHudPopover(pcCount = 5): Promise<void> {
+  try {
+    // Mutually exclusive with bottom Cards bar so they never overlap
+    try {
+      localStorage.setItem(
+        CARDS_BAR_STATE_KEY,
+        JSON.stringify({ status: "closed", updatedAt: Date.now() })
+      );
+      await OBR.popover.close(CARDS_POPOVER_ID);
+    } catch {
+      // Ignore if Cards bar was already closed
+    }
+
     const [vw, vh] = await Promise.all([
       OBR.viewport.getWidth(),
       OBR.viewport.getHeight(),
     ]);
 
-    const width = Math.min(PARTY_HUD_WIDTH, Math.max(240, vw - 24));
-    const height = Math.min(PARTY_HUD_DEFAULT_HEIGHT, Math.max(180, vh - 40));
+    const layout = getSavedPartyHudLayout();
+    const colSide = getSavedPartyHudColSide();
+    const geom = computePopoverGeometry(vw, vh, layout, colSide, pcCount);
 
     writePartyHudState("opening");
 
     await OBR.popover.open({
       id: PARTY_HUD_POPOVER_ID,
       url: "/party-hud.html",
-      width,
-      height,
+      width: geom.width,
+      height: geom.height,
       anchorReference: "POSITION",
-      anchorPosition: {
-        left: 18,
-        top: Math.max(18, vh - 18),
-      },
-      anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
-      transformOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
+      anchorPosition: geom.anchorPosition,
+      anchorOrigin: geom.anchorOrigin,
+      transformOrigin: geom.transformOrigin,
       disableClickAway: true,
       hidePaper: true,
     });
@@ -79,23 +183,21 @@ export async function openPartyHudPopover(): Promise<void> {
 export async function repositionPartyHudPopover(
   vw: number,
   vh: number,
-  targetHeight: number
+  layout: PartyHudLayout,
+  colSide: PartyHudColSide,
+  pcCount: number
 ): Promise<void> {
-  const width = Math.min(PARTY_HUD_WIDTH, Math.max(240, vw - 24));
-  const height = Math.min(targetHeight, Math.max(120, vh - 36));
+  const geom = computePopoverGeometry(vw, vh, layout, colSide, pcCount);
   try {
     await OBR.popover.open({
       id: PARTY_HUD_POPOVER_ID,
       url: "/party-hud.html",
-      width,
-      height,
+      width: geom.width,
+      height: geom.height,
       anchorReference: "POSITION",
-      anchorPosition: {
-        left: 18,
-        top: Math.max(18, vh - 18),
-      },
-      anchorOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
-      transformOrigin: { horizontal: "LEFT", vertical: "BOTTOM" },
+      anchorPosition: geom.anchorPosition,
+      anchorOrigin: geom.anchorOrigin,
+      transformOrigin: geom.transformOrigin,
       disableClickAway: true,
       hidePaper: true,
     });
