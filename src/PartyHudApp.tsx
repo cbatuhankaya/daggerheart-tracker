@@ -25,12 +25,13 @@ import {
 } from "./utils/obrHelpers";
 import {
   computePortraitRect,
-  DEFAULT_PORTRAIT_TRANSFORM,
+  getCharacterPortraitKey,
   loadAllPortraitTransforms,
-  loadPortraitBlob,
+  loadPortraitBlobForCharacter,
   normalizePortraitTransform,
   PORTRAIT_TRANSFORMS_KEY,
   PortraitTransform,
+  resolvePortraitTransform,
 } from "./utils/portraitStore";
 import { watchViewportChanges } from "./utils/viewportWatcher";
 import {
@@ -204,26 +205,28 @@ export const PartyHudApp: React.FC = () => {
     setPcs(extractPcs(rawItems, sceneOrder));
   }, [rawItems, sceneOrder]);
 
-  // Helper to reload a single PC's full-resolution custom image from IndexedDB
-  const reloadBlobForToken = async (
+  // Helper to reload a single PC's full-resolution custom image from IndexedDB (cross-scene by name!)
+  const reloadBlobForPc = async (
+    storageKey: string,
+    characterName: string,
     tokenId: string,
     hasCustom: boolean
   ): Promise<void> => {
-    const prevUrl = blobUrlsRef.current[tokenId];
+    const prevUrl = blobUrlsRef.current[storageKey];
     if (!hasCustom) {
       if (prevUrl) {
         URL.revokeObjectURL(prevUrl);
-        delete blobUrlsRef.current[tokenId];
+        delete blobUrlsRef.current[storageKey];
         setBlobUrls({ ...blobUrlsRef.current });
       }
       return;
     }
 
-    const blob = await loadPortraitBlob(tokenId);
+    const blob = await loadPortraitBlobForCharacter(characterName, tokenId);
     if (!blob) {
       if (prevUrl) {
         URL.revokeObjectURL(prevUrl);
-        delete blobUrlsRef.current[tokenId];
+        delete blobUrlsRef.current[storageKey];
         setBlobUrls({ ...blobUrlsRef.current });
       }
       return;
@@ -231,16 +234,21 @@ export const PartyHudApp: React.FC = () => {
 
     const nextUrl = URL.createObjectURL(blob);
     if (prevUrl) URL.revokeObjectURL(prevUrl);
-    blobUrlsRef.current[tokenId] = nextUrl;
+    blobUrlsRef.current[storageKey] = nextUrl;
     setBlobUrls({ ...blobUrlsRef.current });
   };
 
-  // Initial load of custom blobs for all tracked PCs
+  // Initial load of custom blobs for all tracked PCs (automatically matches across scenes by character name)
   useEffect(() => {
     for (const pc of pcs) {
-      const t = transforms[pc.tokenId];
-      if (t?.hasCustomImage && !blobUrlsRef.current[pc.tokenId]) {
-        void reloadBlobForToken(pc.tokenId, true);
+      const nameKey = getCharacterPortraitKey(pc.stats.name, pc.tokenId);
+      const { transform } = resolvePortraitTransform(
+        transforms,
+        pc.stats.name,
+        pc.tokenId
+      );
+      if (transform.hasCustomImage && !blobUrlsRef.current[nameKey]) {
+        void reloadBlobForPc(nameKey, pc.stats.name, pc.tokenId, true);
       }
     }
   }, [pcs, transforms]);
@@ -300,16 +308,30 @@ export const PartyHudApp: React.FC = () => {
         (event) => {
           const data = event.data as
             | {
-                tokenId?: string;
+                storageKey?: string;
+                legacyTokenId?: string;
                 transform?: Partial<PortraitTransform>;
                 imageChanged?: boolean;
               }
             | undefined;
-          if (!data || typeof data.tokenId !== "string") return;
+          if (!data || typeof data.storageKey !== "string") return;
+          const key = data.storageKey;
           const clean = normalizePortraitTransform(data.transform);
-          setTransforms((prev) => ({ ...prev, [data.tokenId!]: clean }));
+          setTransforms((prev) => {
+            const next = { ...prev, [key]: clean };
+            if (data.legacyTokenId && data.legacyTokenId !== key) {
+              delete next[data.legacyTokenId];
+            }
+            return next;
+          });
           if (data.imageChanged) {
-            void reloadBlobForToken(data.tokenId, clean.hasCustomImage);
+            const nameGuess = key.startsWith("name:") ? key.slice(5) : "";
+            void reloadBlobForPc(
+              key,
+              nameGuess,
+              data.legacyTokenId || key,
+              clean.hasCustomImage
+            );
           }
         }
       );
@@ -410,7 +432,7 @@ export const PartyHudApp: React.FC = () => {
     <div
       className={`stream-hud-root is-${layout} ${chromaBg ? "is-chroma" : ""}`}
     >
-      {/* Top hover-only control toolbar (sits outside frames; fades invisible when idle for OBS!) */}
+      {/* Top hover-only control toolbar (sits outside frames; fits cleanly in both Row and Col!) */}
       <div className="stream-hud-toolbar">
         <button
           type="button"
@@ -422,7 +444,7 @@ export const PartyHudApp: React.FC = () => {
           }
           onClick={handleToggleLayout}
         >
-          {layout === "row" ? "Row ⇄ Col" : "Col ⇄ Row"}
+          {layout === "row" ? "⇄ Col" : "⇄ Row"}
         </button>
 
         {layout === "col" && (
@@ -435,16 +457,6 @@ export const PartyHudApp: React.FC = () => {
             {colSide === "right" ? "Right" : "Left"}
           </button>
         )}
-
-        <button
-          type="button"
-          className="sh-btn is-edit-btn"
-          disabled={pcs.length === 0}
-          title="Open large center OBS-style Portrait Editor (Move, Scale, Shift+Stretch, Alt+Crop)"
-          onClick={() => handleOpenEditor()}
-        >
-          Edit Portraits
-        </button>
 
         <button
           type="button"
@@ -498,11 +510,15 @@ export const PartyHudApp: React.FC = () => {
           >
             {pcs.map((pc, idx) => {
               const { stats } = pc;
-              const transform =
-                transforms[pc.tokenId] ?? DEFAULT_PORTRAIT_TRANSFORM;
+              const nameKey = getCharacterPortraitKey(stats.name, pc.tokenId);
+              const { transform } = resolvePortraitTransform(
+                transforms,
+                stats.name,
+                pc.tokenId
+              );
               const imgSrc =
-                transform.hasCustomImage && blobUrls[pc.tokenId]
-                  ? blobUrls[pc.tokenId]
+                transform.hasCustomImage && blobUrls[nameKey]
+                  ? blobUrls[nameKey]
                   : pc.imageUrl;
               const hpPct =
                 stats.hp.max > 0

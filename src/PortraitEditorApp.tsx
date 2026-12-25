@@ -11,11 +11,13 @@ import { closePortraitEditorPopover } from "./utils/partyHud";
 import {
   computePortraitRect,
   DEFAULT_PORTRAIT_TRANSFORM,
+  getCharacterPortraitKey,
   loadAllPortraitTransforms,
-  loadPortraitBlob,
+  loadPortraitBlobForCharacter,
   normalizePortraitTransform,
   PortraitTransform,
   resetPortraitCompletely,
+  resolvePortraitTransform,
   savePortraitBlob,
   savePortraitTransform,
 } from "./utils/portraitStore";
@@ -93,7 +95,7 @@ export const PortraitEditorApp: React.FC = () => {
   });
 
   const dragOpRef = useRef<{
-    tokenId: string;
+    storageKey: string;
     handle: HandleId;
     startX: number;
     startY: number;
@@ -175,9 +177,18 @@ export const PortraitEditorApp: React.FC = () => {
     return pcs.find((p) => p.tokenId === selectedTokenId) ?? pcs[0];
   }, [pcs, selectedTokenId]);
 
+  const activeStorageKey = useMemo(() => {
+    if (!activePc) return "";
+    return getCharacterPortraitKey(activePc.stats.name, activePc.tokenId);
+  }, [activePc]);
+
   const activeTransform: PortraitTransform = useMemo(() => {
     if (!activePc) return DEFAULT_PORTRAIT_TRANSFORM;
-    return transforms[activePc.tokenId] ?? DEFAULT_PORTRAIT_TRANSFORM;
+    return resolvePortraitTransform(
+      transforms,
+      activePc.stats.name,
+      activePc.tokenId
+    ).transform;
   }, [activePc, transforms]);
 
   // Load full-resolution lossless custom portrait from IndexedDB whenever active PC changes
@@ -191,7 +202,10 @@ export const PortraitEditorApp: React.FC = () => {
     }
 
     void (async () => {
-      const blob = await loadPortraitBlob(activePc.tokenId);
+      const blob = await loadPortraitBlobForCharacter(
+        activePc.stats.name,
+        activePc.tokenId
+      );
       if (revoked || !blob) return;
       createdUrl = URL.createObjectURL(blob);
       setCustomImgUrl(createdUrl);
@@ -201,7 +215,12 @@ export const PortraitEditorApp: React.FC = () => {
       revoked = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [activePc?.tokenId, activeTransform.hasCustomImage, activeTransform.updatedAt]);
+  }, [
+    activePc?.tokenId,
+    activePc?.stats.name,
+    activeTransform.hasCustomImage,
+    activeTransform.updatedAt,
+  ]);
 
   // Compute exact target frame box inside the center workspace (leaving generous margin around it so overflowing image is visible like OBS!)
   const { frameW, frameH, frameLeft, frameTop } = useMemo(() => {
@@ -376,7 +395,7 @@ export const PortraitEditorApp: React.FC = () => {
         next.y = (newTop + newDrawH / 2 - fH / 2) / fH;
       }
 
-      commitTransform(op.tokenId, normalizePortraitTransform(next));
+      commitTransform(op.storageKey, normalizePortraitTransform(next));
     };
 
     const onUp = (e: PointerEvent) => {
@@ -415,7 +434,7 @@ export const PortraitEditorApp: React.FC = () => {
       // Ignore
     }
     dragOpRef.current = {
-      tokenId: activePc.tokenId,
+      storageKey: activeStorageKey,
       handle,
       startX: e.clientX,
       startY: e.clientY,
@@ -429,10 +448,12 @@ export const PortraitEditorApp: React.FC = () => {
   };
 
   const handleUploadFile = async (file: File) => {
-    if (!activePc || !file.type.startsWith("image/")) return;
-    await savePortraitBlob(activePc.tokenId, file);
+    if (!activePc || !activeStorageKey || !file.type.startsWith("image/")) {
+      return;
+    }
+    await savePortraitBlob(activeStorageKey, file);
     commitTransform(
-      activePc.tokenId,
+      activeStorageKey,
       {
         ...DEFAULT_PORTRAIT_TRANSFORM,
         hasCustomImage: true,
@@ -443,8 +464,8 @@ export const PortraitEditorApp: React.FC = () => {
   };
 
   const handleFillFrame = () => {
-    if (!activePc) return;
-    commitTransform(activePc.tokenId, {
+    if (!activePc || !activeStorageKey) return;
+    commitTransform(activeStorageKey, {
       ...activeTransform,
       x: 0,
       y: 0,
@@ -458,10 +479,10 @@ export const PortraitEditorApp: React.FC = () => {
   };
 
   const handleStretchToExactFrame = () => {
-    if (!activePc) return;
+    if (!activePc || !activeStorageKey) return;
     const sx = frameW / Math.max(1, rect.baseW);
     const sy = frameH / Math.max(1, rect.baseH);
-    commitTransform(activePc.tokenId, {
+    commitTransform(activeStorageKey, {
       ...activeTransform,
       x: 0,
       y: 0,
@@ -476,7 +497,10 @@ export const PortraitEditorApp: React.FC = () => {
 
   const handleResetAll = async () => {
     if (!activePc) return;
-    const updated = await resetPortraitCompletely(activePc.tokenId);
+    const updated = await resetPortraitCompletely(
+      activePc.stats.name,
+      activePc.tokenId
+    );
     setTransforms(updated);
     setCustomImgUrl(null);
   };
@@ -554,11 +578,11 @@ export const PortraitEditorApp: React.FC = () => {
         ref={stageRef}
         className="pe-stage"
         onWheel={(e) => {
-          if (!activePc) return;
+          if (!activePc || !activeStorageKey) return;
           e.preventDefault();
           const factor = e.deltaY < 0 ? 1.07 : 0.93;
           commitTransform(
-            activePc.tokenId,
+            activeStorageKey,
             normalizePortraitTransform({
               ...activeTransform,
               scaleX: activeTransform.scaleX * factor,
