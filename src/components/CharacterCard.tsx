@@ -406,15 +406,27 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
 
         {collapsed && (
           <div className="collapsed-summary">
-            <span className="mini-stat hp">
+            <span className="mini-stat hp" title="Hit Points">
               <HeartIcon size={11} />
               {stats.hp.current}/{stats.hp.max}
             </span>
-            <span className="mini-stat stress">
+            <span className="mini-stat stress" title="Stress">
               <StressIcon size={11} />
               {stats.stress.current}/{stats.stress.max}
             </span>
-            <span className="mini-stat def">
+            {stats.type === "pc" && stats.armor.max > 0 && (
+              <span className="mini-stat armor" title="Armor">
+                <ArmorIcon size={11} />
+                {stats.armor.current}/{stats.armor.max}
+              </span>
+            )}
+            {stats.type === "pc" && stats.hope.max > 0 && (
+              <span className="mini-stat hope" title="Hope">
+                <HopeIcon size={11} />
+                {stats.hope.current}/{stats.hope.max}
+              </span>
+            )}
+            <span className="mini-stat def" title={stats.type === "pc" ? "Evasion" : "Difficulty"}>
               {stats.type === "pc" ? (
                 <EvasionIcon size={11} />
               ) : (

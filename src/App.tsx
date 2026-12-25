@@ -20,6 +20,7 @@ import {
   LAST_PC_ATTACK_ID_KEY,
   LOCAL_ROLL_LOG_CHANNEL,
   normalizeStats,
+  PARTY_HUD_STATE_KEY,
   PENDING_ATTACK_STORAGE_KEY,
   PendingAttack,
   POPUP_DURATION_KEY,
@@ -77,6 +78,10 @@ import {
   isCardsBarReportedOpen,
   toggleCardsBarPopover,
 } from "./utils/cardsPopover";
+import {
+  isPartyHudReportedOpen,
+  togglePartyHudPopover,
+} from "./utils/partyHud";
 import {
   getCardPlayPosition,
   getCardPreviewSize,
@@ -207,6 +212,9 @@ export const App: React.FC = () => {
   const [cardsBarOpen, setCardsBarOpen] = useState<boolean>(
     isCardsBarReportedOpen
   );
+  const [partyHudOpen, setPartyHudOpen] = useState<boolean>(
+    isPartyHudReportedOpen
+  );
   const [showSettings, setShowSettings] = useState(false);
   const [sceneSettings, setSceneSettings] = useState<SceneSettings>(
     DEFAULT_SCENE_SETTINGS
@@ -263,6 +271,8 @@ export const App: React.FC = () => {
         setDice3dEnabledState(is3dDiceEnabled());
       } else if (e.key === CARDS_BAR_STATE_KEY) {
         setCardsBarOpen(isCardsBarReportedOpen());
+      } else if (e.key === PARTY_HUD_STATE_KEY) {
+        setPartyHudOpen(isPartyHudReportedOpen());
       } else if (e.key === SELECTED_PC_STORAGE_KEY && e.newValue !== null) {
         setSelectedPcId(e.newValue);
       } else if (e.key === DICE_3D_SOUND_KEY) {
@@ -782,6 +792,11 @@ export const App: React.FC = () => {
     setCardsBarOpen(nextOpen);
   };
 
+  const handleTogglePartyHud = async () => {
+    const nextOpen = await togglePartyHudPopover();
+    setPartyHudOpen(nextOpen);
+  };
+
   const handleUpdateSceneSettings = async (patch: Partial<SceneSettings>) => {
     if (!isGM) return;
     const next: SceneSettings = { ...sceneSettings, ...patch };
@@ -1254,6 +1269,22 @@ export const App: React.FC = () => {
 
           <div className="settings-section">
             <div className="settings-section-title">Personal Settings</div>
+
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-label">Party HUD (OBS)</span>
+                <span className="settings-desc">
+                  Fixed vertical PC stat window (HP, Stress, Armor, Hope)
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`settings-toggle ${partyHudOpen ? "is-on" : ""}`}
+                onClick={() => void handleTogglePartyHud()}
+              >
+                {partyHudOpen ? "OPEN" : "OFF"}
+              </button>
+            </div>
 
             <div className="settings-row">
               <div className="settings-info">

@@ -32,14 +32,23 @@ import {
   makeId,
   parseFormulaToStagedTerms,
 } from "./utils/dice";
-import { is3dDiceEnabled, stageRollInDiceTray } from "./utils/diceTray";
+import {
+  is3dDiceEnabled,
+  set3dDiceEnabled,
+  stageRollInDiceTray,
+  writeDiceTrayState,
+} from "./utils/diceTray";
 import {
   appendStoredRollLog,
   applyGameActionAsGM,
   dispatchGameAction,
 } from "./utils/obrHelpers";
 import { removeTokenOverlays, syncAllOverlays } from "./utils/overlays";
-import { showPlayedCardPopover } from "./utils/cardsPopover";
+import {
+  showPlayedCardPopover,
+  writeCardsBarState,
+} from "./utils/cardsPopover";
+import { writePartyHudState } from "./utils/partyHud";
 import { showRollToastPopover } from "./utils/rollToast";
 
 const TARGET_RING_PREFIX = "dh-target-ring-";
@@ -787,6 +796,12 @@ async function setupTargetingTool() {
 }
 
 OBR.onReady(async () => {
+  // Fresh Owlbear session starts with all popovers closed and 3D Dice toggle OFF
+  set3dDiceEnabled(false);
+  writeDiceTrayState("closed");
+  writeCardsBarState("closed");
+  writePartyHudState("closed");
+
   await Promise.all([setupContextMenus(), setupTargetingTool()]);
 
   OBR.scene.onReadyChange((ready) => {

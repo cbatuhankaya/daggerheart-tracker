@@ -22,10 +22,9 @@ interface TrayStateRecord {
 export function is3dDiceEnabled(): boolean {
   try {
     const raw = localStorage.getItem(DICE_3D_ENABLED_KEY);
-    if (raw === null) return true; // Enabled by default on +dice branch
     return raw === "true";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -199,6 +198,7 @@ export async function repositionDiceTrayPopover(
 
 export async function closeDiceTrayPopover(): Promise<void> {
   writeDiceTrayState("closed");
+  set3dDiceEnabled(false);
   writePendingDiceTrayRequest(null);
   try {
     await OBR.popover.close(DICE_TRAY_POPOVER_ID);

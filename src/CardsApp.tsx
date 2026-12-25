@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import OBR, { isImage, Item } from "@owlbear-rodeo/sdk";
 import {
   CardCategory,
+  CARDS_METADATA_KEY,
   CARDS_POPOVER_ID,
   CatalogCard,
   CharacterCardDeck,
@@ -9,6 +10,7 @@ import {
   DaggerheartStats,
   DEFAULT_SCENE_SETTINGS,
   isDaggerheartStats,
+  normalizeCardDeck,
   normalizeStats,
   OwnedCardInstance,
   PlayedCardPayload,
@@ -107,6 +109,7 @@ export const CardsApp: React.FC = () => {
   const [playerName, setPlayerName] = useState("Player");
   const [pcs, setPcs] = useState<TrackedPcWithDeck[]>([]);
   const [customCards, setCustomCards] = useState<CatalogCard[]>([]);
+  const [metaLoaded, setMetaLoaded] = useState(false);
   const [sceneSettings, setSceneSettings] = useState<SceneSettings>(
     DEFAULT_SCENE_SETTINGS
   );
@@ -256,6 +259,7 @@ export const CardsApp: React.FC = () => {
         setPcs(extractPcsWithDecks(items));
         setCustomCards(readCustomCardsFromMetadata(meta));
         setSceneSettings(readSceneSettingsFromMetadata(meta));
+        setMetaLoaded(true);
       };
 
       if (ready) {
@@ -270,6 +274,7 @@ export const CardsApp: React.FC = () => {
           setPcs([]);
           setCustomCards([]);
           setSceneSettings(DEFAULT_SCENE_SETTINGS);
+          setMetaLoaded(false);
         }
       });
 
@@ -385,7 +390,38 @@ export const CardsApp: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [vaultNotice]);
 
-  const deck = activePc?.deck ?? createEmptyCardDeck();
+  // Filter out any orphaned / deleted custom card IDs so they never occupy a ghost slot
+  const deck = useMemo<CharacterCardDeck>(() => {
+    const raw = activePc?.deck ?? createEmptyCardDeck();
+    if (!metaLoaded) return raw;
+    return {
+      core: raw.core.filter((c) => Boolean(cardsById[c.cardId])),
+      loadout: raw.loadout.filter((c) => Boolean(cardsById[c.cardId])),
+      vault: raw.vault.filter((c) => Boolean(cardsById[c.cardId])),
+    };
+  }, [activePc, cardsById, metaLoaded]);
+
+  // Auto-heal any previously corrupted PC deck containing deleted custom card IDs
+  const healedTokenIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!metaLoaded || !activePc) return;
+    const raw = activePc.deck;
+    const hasOrphan =
+      raw.core.some((c) => !cardsById[c.cardId]) ||
+      raw.loadout.some((c) => !cardsById[c.cardId]) ||
+      raw.vault.some((c) => !cardsById[c.cardId]);
+
+    if (!hasOrphan) return;
+    const healKey = `${activePc.tokenId}:${raw.core.length}:${raw.loadout.length}:${raw.vault.length}`;
+    if (healedTokenIdsRef.current.has(healKey)) return;
+    healedTokenIdsRef.current.add(healKey);
+
+    void updateCharacterCardDeck(activePc.tokenId, (cur) => ({
+      core: cur.core.filter((c) => Boolean(cardsById[c.cardId])),
+      loadout: cur.loadout.filter((c) => Boolean(cardsById[c.cardId])),
+      vault: cur.vault.filter((c) => Boolean(cardsById[c.cardId])),
+    }));
+  }, [metaLoaded, activePc, cardsById]);
 
   const handleSelectActivePc = (tokenId: string) => {
     setActivePcId(tokenId);
@@ -850,6 +886,30 @@ export const CardsApp: React.FC = () => {
 
   const handleDeleteCustomCard = async (cardId: string) => {
     await saveCustomCardsToScene(customCards.filter((c) => c.id !== cardId));
+    // Also strip the deleted card from every tracked PC's core/loadout/vault so no ghost slot remains
+    const affectedTokenIds = pcs
+      .filter(
+        (p) =>
+          p.deck.core.some((c) => c.cardId === cardId) ||
+          p.deck.loadout.some((c) => c.cardId === cardId) ||
+          p.deck.vault.some((c) => c.cardId === cardId)
+      )
+      .map((p) => p.tokenId);
+
+    if (affectedTokenIds.length > 0) {
+      await OBR.scene.items.updateItems(affectedTokenIds, (items) => {
+        for (const item of items) {
+          const existing = normalizeCardDeck(
+            item.metadata?.[CARDS_METADATA_KEY]
+          );
+          item.metadata[CARDS_METADATA_KEY] = normalizeCardDeck({
+            core: existing.core.filter((c) => c.cardId !== cardId),
+            loadout: existing.loadout.filter((c) => c.cardId !== cardId),
+            vault: existing.vault.filter((c) => c.cardId !== cardId),
+          });
+        }
+      });
+    }
   };
 
   // ==================== CATALOG FILTERING ====================

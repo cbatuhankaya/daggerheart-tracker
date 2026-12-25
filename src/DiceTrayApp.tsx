@@ -4,6 +4,7 @@ import { Canvas } from "@react-three/fiber";
 import { ContactShadows, Environment, PerspectiveCamera } from "@react-three/drei";
 
 import {
+  DICE_3D_AUTO_ROLL_KEY,
   DICE_3D_SOUND_KEY,
   DICE_TRAY_ACK_CHANNEL,
   DICE_TRAY_PENDING_KEY,
@@ -45,7 +46,11 @@ import {
   readGmAttacksFromMetadata,
 } from "./utils/obrHelpers";
 import { showRollToastPopover } from "./utils/rollToast";
-import { is3dDiceSoundEnabled } from "./utils/settings";
+import {
+  is3dDiceAutoRollEnabled,
+  is3dDiceSoundEnabled,
+  set3dDiceAutoRollEnabled,
+} from "./utils/settings";
 import {
   closeDiceTrayPopover,
   readPendingDiceTrayRequest,
@@ -305,6 +310,19 @@ export const DiceTrayApp: React.FC = () => {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(
     is3dDiceSoundEnabled
   );
+  const [autoRollEnabled, setAutoRollEnabled] = useState<boolean>(
+    is3dDiceAutoRollEnabled
+  );
+  const autoRollRef = useRef<boolean>(autoRollEnabled);
+  autoRollRef.current = autoRollEnabled;
+  const launchPhysicsRollRef = useRef<
+    (
+      diceToRoll: StagedDieSpec[],
+      request: DiceTrayRollRequest | null,
+      presetMeta: ActiveRollState["presetMeta"],
+      speedMultiplier: number
+    ) => void
+  >(() => {});
   const [playerName, setPlayerName] = useState("Player");
   const [playerColor, setPlayerColor] = useState("#60a5fa");
   const [characters, setCharacters] = useState<TrackedCharacter[]>([]);
@@ -377,11 +395,19 @@ export const DiceTrayApp: React.FC = () => {
     }
 
     writePendingDiceTrayRequest(null);
-    setActiveRoll(null);
     setLastResult(null);
     setStagedPresetMeta(null);
     setStagedRequest(req);
     setStagedDice(req.dice);
+
+    if (autoRollRef.current && req.dice.length > 0) {
+      // Launch 3D throw immediately on next frame so React state commits cleanly
+      window.setTimeout(() => {
+        launchPhysicsRollRef.current(req.dice, req, null, 1.5);
+      }, 20);
+    } else {
+      setActiveRoll(null);
+    }
   }, []);
 
   // Lifecycle & OBR subscriptions
@@ -489,16 +515,21 @@ export const DiceTrayApp: React.FC = () => {
     writePendingDiceTrayRequest(null);
   }, []);
 
-  // Sidebar actions: stage dice (do NOT auto-roll; wait for center -> button)
+  // Sidebar actions: stage dice, or throw immediately when Auto Roll is enabled
   const stageDualityPreset = () => {
-    setActiveRoll(null);
+    const dice: StagedDieSpec[] = [
+      { id: makeId(), type: "D12", style: "GALAXY", role: "hope" },
+      { id: makeId(), type: "D12", style: "GEMSTONE", role: "fear" },
+    ];
     setLastResult(null);
     setStagedRequest(null);
     setStagedPresetMeta(null);
-    setStagedDice([
-      { id: makeId(), type: "D12", style: "GALAXY", role: "hope" },
-      { id: makeId(), type: "D12", style: "GEMSTONE", role: "fear" },
-    ]);
+    setStagedDice(dice);
+    if (autoRollEnabled) {
+      launchPhysicsRoll(dice, null, null, 1.5);
+    } else {
+      setActiveRoll(null);
+    }
   };
 
   const stageWeaponPreset = (preset: SidebarPreset) => {
@@ -506,16 +537,21 @@ export const DiceTrayApp: React.FC = () => {
     if (!terms) return;
     const dice = buildStagedDiceForTerms(terms, "damage", "SUNSET");
     if (dice.length === 0) return;
-    setActiveRoll(null);
-    setLastResult(null);
-    setStagedRequest(null);
-    setStagedPresetMeta({
+    const presetMeta: ActiveRollState["presetMeta"] = {
       characterName: preset.characterName,
       weaponName: preset.weaponName,
       formula: preset.formula,
       terms,
-    });
+    };
+    setLastResult(null);
+    setStagedRequest(null);
+    setStagedPresetMeta(presetMeta);
     setStagedDice(dice);
+    if (autoRollEnabled) {
+      launchPhysicsRoll(dice, null, presetMeta, 1.5);
+    } else {
+      setActiveRoll(null);
+    }
   };
 
   const addSidebarDie = (item: DicePickerItem) => {
@@ -604,6 +640,8 @@ export const DiceTrayApp: React.FC = () => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === DICE_3D_SOUND_KEY) {
         setSoundEnabled(is3dDiceSoundEnabled());
+      } else if (e.key === DICE_3D_AUTO_ROLL_KEY) {
+        setAutoRollEnabled(is3dDiceAutoRollEnabled());
       }
     };
     window.addEventListener("storage", onStorage);
@@ -674,6 +712,8 @@ export const DiceTrayApp: React.FC = () => {
     },
     []
   );
+
+  launchPhysicsRollRef.current = launchPhysicsRoll;
 
   // Drag-to-reroll a single settled die while keeping all other dice locked in place!
   const handleRerollSingleDie = useCallback(
@@ -1200,8 +1240,22 @@ export const DiceTrayApp: React.FC = () => {
           </Canvas>
         </Suspense>
 
-        {/* Top Bar: Staged Title / Result / Controls */}
+        {/* Top Bar: Auto Roll / Staged Title / Result / Controls */}
         <div className="dice-tray-top-bar">
+          <button
+            type="button"
+            className={`dice-auto-toggle ${autoRollEnabled ? "is-on" : ""}`}
+            title="Auto Roll: Immediately roll attacks & presets without pressing ROLL"
+            onClick={() => {
+              const next = !autoRollEnabled;
+              setAutoRollEnabled(next);
+              set3dDiceAutoRollEnabled(next);
+            }}
+          >
+            <span className="dice-auto-dot" />
+            <span>Auto</span>
+          </button>
+
           {stagedTitle && !activeRoll && (
             <div className="dice-tray-stage-pill" title={stagedTitle}>
               {stagedTitle}

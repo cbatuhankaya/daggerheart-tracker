@@ -3,10 +3,27 @@ import {
   CARD_PREVIEW_SIZE_KEY,
   CardPlayPosition,
   CardPreviewSize,
+  DICE_3D_AUTO_ROLL_KEY,
   DICE_3D_SOUND_KEY,
   POPUP_DURATION_KEY,
   PopupDurationPreset,
 } from "../types";
+
+export function is3dDiceAutoRollEnabled(): boolean {
+  try {
+    return localStorage.getItem(DICE_3D_AUTO_ROLL_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function set3dDiceAutoRollEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(DICE_3D_AUTO_ROLL_KEY, enabled ? "true" : "false");
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function is3dDiceSoundEnabled(): boolean {
   try {
