@@ -1,7 +1,5 @@
 import OBR from "@owlbear-rodeo/sdk";
 import {
-  CARDS_BAR_STATE_KEY,
-  CARDS_POPOVER_ID,
   PARTY_HUD_POPOVER_ID,
   PARTY_HUD_STATE_KEY,
   PORTRAIT_EDITOR_POPOVER_ID,
@@ -142,17 +140,6 @@ function computePopoverGeometry(
 
 export async function openPartyHudPopover(pcCount = 5): Promise<void> {
   try {
-    // Mutually exclusive with bottom Cards bar so they never overlap
-    try {
-      localStorage.setItem(
-        CARDS_BAR_STATE_KEY,
-        JSON.stringify({ status: "closed", updatedAt: Date.now() })
-      );
-      await OBR.popover.close(CARDS_POPOVER_ID);
-    } catch {
-      // Ignore if Cards bar was already closed
-    }
-
     const [vw, vh] = await Promise.all([
       OBR.viewport.getWidth(),
       OBR.viewport.getHeight(),

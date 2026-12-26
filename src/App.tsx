@@ -790,13 +790,11 @@ export const App: React.FC = () => {
   const handleToggleCards = async () => {
     const nextOpen = await toggleCardsBarPopover();
     setCardsBarOpen(nextOpen);
-    if (nextOpen) setPartyHudOpen(false);
   };
 
   const handleTogglePartyHud = async () => {
     const nextOpen = await togglePartyHudPopover();
     setPartyHudOpen(nextOpen);
-    if (nextOpen) setCardsBarOpen(false);
   };
 
   const handleUpdateSceneSettings = async (patch: Partial<SceneSettings>) => {

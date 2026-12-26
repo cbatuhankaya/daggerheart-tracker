@@ -14,8 +14,6 @@ import {
   CARDS_BAR_STATE_KEY,
   CARDS_POPOVER_ID,
   CardPreviewPayload,
-  PARTY_HUD_POPOVER_ID,
-  PARTY_HUD_STATE_KEY,
   PlayedCardPayload,
 } from "../types";
 import { getCardPlayPosition, getCardPreviewSize } from "./settings";
@@ -92,17 +90,6 @@ export function isCardsBarReportedOpen(): boolean {
 
 export async function openCardsBarPopover(): Promise<void> {
   try {
-    // Mutually exclusive with bottom Party HUD so they never overlap
-    try {
-      localStorage.setItem(
-        PARTY_HUD_STATE_KEY,
-        JSON.stringify({ status: "closed", updatedAt: Date.now() })
-      );
-      await OBR.popover.close(PARTY_HUD_POPOVER_ID);
-    } catch {
-      // Ignore if Party HUD was already closed
-    }
-
     const [vw, vh] = await Promise.all([
       OBR.viewport.getWidth(),
       OBR.viewport.getHeight(),
