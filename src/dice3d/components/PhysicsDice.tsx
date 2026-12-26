@@ -32,7 +32,6 @@ export function PhysicsDice({
   die,
   dieThrow,
   onRollFinished,
-  onTransformTick,
   fixedTransform,
   children,
   ...props
@@ -44,15 +43,12 @@ export function PhysicsDice({
     number: number,
     transform: DiceTransform
   ) => void;
-  onTransformTick?: (id: string, transform: DiceTransform) => void;
   fixedTransform?: DiceTransform;
 }) {
   const ref = useRef<THREE.Group>(null);
   const rigidBodyRef = useRef<RapierRigidBody>(null);
   const onRollFinishedRef = useRef(onRollFinished);
   onRollFinishedRef.current = onRollFinished;
-  const onTransformTickRef = useRef(onTransformTick);
-  onTransformTickRef.current = onTransformTick;
 
   const [position] = useState<Vector3Array>(() => {
     const p = fixedTransform ? fixedTransform.position : dieThrow.position;
@@ -117,15 +113,6 @@ export function PhysicsDice({
   );
 
   useFrame(() => {
-    const rigidBody = rigidBodyRef.current;
-    if (rigidBody && onTransformTickRef.current) {
-      const pos = rigidBody.translation();
-      const rot = rigidBody.rotation();
-      onTransformTickRef.current(die.id, {
-        position: { x: pos.x, y: pos.y, z: pos.z },
-        rotation: { x: rot.x, y: rot.y, z: rot.z, w: rot.w },
-      });
-    }
     checkRollFinished();
   });
 

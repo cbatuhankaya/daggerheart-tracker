@@ -11,7 +11,6 @@ export type PartyHudColSide = "left" | "right";
 const HUD_LAYOUT_KEY = "com.daggerheart.tracker/party-hud-layout";
 const HUD_COL_SIDE_KEY = "com.daggerheart.tracker/party-hud-col-side";
 const HUD_SHOW_STATS_KEY = "com.daggerheart.tracker/party-hud-show-stats";
-const HUD_SHOW_DICE_KEY = "com.daggerheart.tracker/party-hud-show-dice";
 
 export const PARTY_HUD_ROW_HEIGHT = 256;
 export const PARTY_HUD_COL_WIDTH = 246;
@@ -105,30 +104,14 @@ export function savePartyHudShowStats(show: boolean): void {
   }
 }
 
-export function getSavedPartyHudShowDice(): boolean {
-  try {
-    return localStorage.getItem(HUD_SHOW_DICE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-export function savePartyHudShowDice(show: boolean): void {
-  try {
-    localStorage.setItem(HUD_SHOW_DICE_KEY, show ? "1" : "0");
-  } catch {
-    // Ignore
-  }
-}
-
 function computePopoverGeometry(
   vw: number,
   vh: number,
   layout: PartyHudLayout,
   colSide: PartyHudColSide,
-  slotCount: number
+  pcCount: number
 ) {
-  const count = Math.max(1, Math.min(9, slotCount || 5));
+  const count = Math.max(1, Math.min(8, pcCount || 5));
 
   if (layout === "col") {
     const width = Math.min(PARTY_HUD_COL_WIDTH, Math.max(200, vw - 24));
@@ -155,10 +138,10 @@ function computePopoverGeometry(
     };
   }
 
-  // Row (Horizontal) — bottom-center (supports 5 PCs + 1 compact 3D Dice slot cleanly at ~224px/slot)
-  const desiredWidth = count * 224 + 16;
+  // Row (Horizontal) — bottom-center (same anchor slot as Cards bar, never overlaps Tracker or 3D Dice)
+  const desiredWidth = count * 226 + 16;
   const maxWidth = Math.max(460, vw - 24);
-  const width = Math.min(desiredWidth, Math.min(1420, maxWidth));
+  const width = Math.min(desiredWidth, Math.min(1260, maxWidth));
   const height = Math.min(PARTY_HUD_ROW_HEIGHT, Math.max(160, vh - 28));
 
   return {
@@ -182,9 +165,7 @@ export async function openPartyHudPopover(pcCount = 5): Promise<void> {
 
     const layout = getSavedPartyHudLayout();
     const colSide = getSavedPartyHudColSide();
-    const showDice = getSavedPartyHudShowDice();
-    const slotCount = Math.max(1, pcCount) + (showDice ? 1 : 0);
-    const geom = computePopoverGeometry(vw, vh, layout, colSide, slotCount);
+    const geom = computePopoverGeometry(vw, vh, layout, colSide, pcCount);
 
     writePartyHudState("opening");
 

@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import OBR, { isImage, Item } from "@owlbear-rodeo/sdk";
 import {
   isDaggerheartStats,
@@ -11,7 +11,6 @@ import {
   closePartyHudPopover,
   getSavedPartyHudColSide,
   getSavedPartyHudLayout,
-  getSavedPartyHudShowDice,
   getSavedPartyHudShowStats,
   openPortraitEditorPopover,
   PartyHudColSide,
@@ -19,14 +18,9 @@ import {
   repositionPartyHudPopover,
   savePartyHudColSide,
   savePartyHudLayout,
-  savePartyHudShowDice,
   savePartyHudShowStats,
   writePartyHudState,
 } from "./utils/partyHud";
-
-const LazyPartyHudDiceSlot = React.lazy(
-  () => import("./components/PartyHudDiceSlot")
-);
 import {
   readOrderFromMetadata,
   updateCharacterStats,
@@ -195,7 +189,6 @@ export const PartyHudApp: React.FC = () => {
   const [showStats, setShowStats] = useState<boolean>(
     getSavedPartyHudShowStats
   );
-  const [showDice, setShowDice] = useState<boolean>(getSavedPartyHudShowDice);
   const [chromaBg, setChromaBg] = useState(false);
   const [showEvasion, setShowEvasion] = useState(false);
 
@@ -210,8 +203,8 @@ export const PartyHudApp: React.FC = () => {
   layoutRef.current = layout;
   const colSideRef = useRef(colSide);
   colSideRef.current = colSide;
-  const slotCountRef = useRef(5);
-  slotCountRef.current = Math.max(1, pcs.length + (showDice ? 1 : 0));
+  const pcCountRef = useRef(5);
+  pcCountRef.current = Math.max(1, pcs.length);
 
   useEffect(() => {
     setPcs(extractPcs(rawItems, sceneOrder));
@@ -310,7 +303,7 @@ export const PartyHudApp: React.FC = () => {
           vh,
           layoutRef.current,
           colSideRef.current,
-          slotCountRef.current
+          pcCountRef.current
         );
       });
 
@@ -379,7 +372,7 @@ export const PartyHudApp: React.FC = () => {
     };
   }, []);
 
-  // Re-anchor & resize cleanly whenever layout, side, PC count, or Dice slot changes
+  // Re-anchor & resize cleanly whenever layout, side, or PC count changes
   useEffect(() => {
     if (!obrReady) return;
     void (async () => {
@@ -393,13 +386,13 @@ export const PartyHudApp: React.FC = () => {
           vh,
           layout,
           colSide,
-          Math.max(1, pcs.length + (showDice ? 1 : 0))
+          Math.max(1, pcs.length)
         );
       } catch {
         // Ignore
       }
     })();
-  }, [obrReady, layout, colSide, pcs.length, showDice]);
+  }, [obrReady, layout, colSide, pcs.length]);
 
   const adjustPool = (tokenId: string, poolKey: PoolKey, delta: number) => {
     void updateCharacterStats(tokenId, (prev) => {
@@ -446,15 +439,7 @@ export const PartyHudApp: React.FC = () => {
     });
   };
 
-  const handleToggleDice = () => {
-    setShowDice((prev) => {
-      const next = !prev;
-      savePartyHudShowDice(next);
-      return next;
-    });
-  };
-
-  const totalSlots = pcs.length + (showDice ? 1 : 0);
+  const pcCount = Math.max(1, pcs.length);
   const cornerFiligreeSet = (
     <>
       <span className="sh-corner tl">
@@ -511,15 +496,6 @@ export const PartyHudApp: React.FC = () => {
           Stats
         </button>
 
-        <button
-          type="button"
-          className={`sh-btn ${showDice ? "is-active" : ""}`}
-          title="Show / Hide compact live 3D Dice Mirror slot"
-          onClick={handleToggleDice}
-        >
-          Dice
-        </button>
-
         {showStats && (
           <button
             type="button"
@@ -554,7 +530,7 @@ export const PartyHudApp: React.FC = () => {
       <div className="stream-hud-housing">
         <div className="stream-hud-top-rail" />
 
-        {totalSlots === 0 ? (
+        {pcs.length === 0 ? (
           <div className="stream-hud-empty">
             No tracked PCs in scene yet. Add PC tokens to Tracker to display
             them here.
@@ -565,10 +541,10 @@ export const PartyHudApp: React.FC = () => {
             style={
               layout === "row"
                 ? {
-                    gridTemplateColumns: `repeat(${totalSlots}, minmax(0, 1fr))`,
+                    gridTemplateColumns: `repeat(${pcCount}, minmax(0, 1fr))`,
                   }
                 : {
-                    gridTemplateRows: `repeat(${totalSlots}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${pcCount}, minmax(0, 1fr))`,
                   }
             }
           >
@@ -736,31 +712,6 @@ export const PartyHudApp: React.FC = () => {
                 </div>
               );
             })}
-
-            {showDice && (
-              <Suspense
-                fallback={
-                  <div className="stream-pc-frame stream-dice-frame">
-                    {pcs.length > 0 && (
-                      <>
-                        <div className="stream-divider-bar" />
-                        <div className="stream-divider-gem a" />
-                        <div className="stream-divider-gem b" />
-                      </>
-                    )}
-                    <div className="stream-dice-felt" />
-                    <div className="stream-pc-filigree">
-                      {cornerFiligreeSet}
-                    </div>
-                  </div>
-                }
-              >
-                <LazyPartyHudDiceSlot
-                  showDivider={pcs.length > 0}
-                  cornerFiligree={cornerFiligreeSet}
-                />
-              </Suspense>
-            )}
           </div>
         )}
       </div>
