@@ -77,6 +77,7 @@ export const PortraitEditorApp: React.FC = () => {
   >(loadAllPortraitTransforms);
 
   const [customImgUrl, setCustomImgUrl] = useState<string | null>(null);
+  const [imageVersion, setImageVersion] = useState(0);
   const [natSize, setNatSize] = useState<{ w: number; h: number }>({
     w: 512,
     h: 512,
@@ -191,13 +192,13 @@ export const PortraitEditorApp: React.FC = () => {
     ).transform;
   }, [activePc, transforms]);
 
-  // Load full-resolution lossless custom portrait from IndexedDB whenever active PC changes
+  // Load full-resolution lossless custom portrait from IndexedDB ONLY when active PC or uploaded image changes (never during drag/zoom!)
   useEffect(() => {
     let revoked = false;
     let createdUrl: string | null = null;
-    setCustomImgUrl(null);
 
     if (!activePc || !activeTransform.hasCustomImage) {
+      setCustomImgUrl(null);
       return;
     }
 
@@ -206,7 +207,11 @@ export const PortraitEditorApp: React.FC = () => {
         activePc.stats.name,
         activePc.tokenId
       );
-      if (revoked || !blob) return;
+      if (revoked) return;
+      if (!blob) {
+        setCustomImgUrl(null);
+        return;
+      }
       createdUrl = URL.createObjectURL(blob);
       setCustomImgUrl(createdUrl);
     })();
@@ -219,7 +224,7 @@ export const PortraitEditorApp: React.FC = () => {
     activePc?.tokenId,
     activePc?.stats.name,
     activeTransform.hasCustomImage,
-    activeTransform.updatedAt,
+    imageVersion,
   ]);
 
   // Compute exact target frame box inside the center workspace (leaving generous margin around it so overflowing image is visible like OBS!)
@@ -461,6 +466,7 @@ export const PortraitEditorApp: React.FC = () => {
       },
       true
     );
+    setImageVersion((v) => v + 1);
   };
 
   const handleFillFrame = () => {
@@ -503,6 +509,7 @@ export const PortraitEditorApp: React.FC = () => {
     );
     setTransforms(updated);
     setCustomImgUrl(null);
+    setImageVersion((v) => v + 1);
   };
 
   const clipCss = `inset(${activeTransform.cropTop * 100}% ${
