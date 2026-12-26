@@ -12,7 +12,9 @@ import {
   DICE_3D_ENABLED_KEY,
   DICE_3D_SOUND_KEY,
   DiceTrayRollRequest,
+  FEAR_THEME_KEY,
   FearState,
+  FearTheme,
   GameActionPayload,
   GmAttackEntry,
   isDaggerheartStats,
@@ -85,11 +87,13 @@ import {
 import {
   getCardPlayPosition,
   getCardPreviewSize,
+  getFearTheme,
   getPopupDurationPreset,
   is3dDiceSoundEnabled,
   set3dDiceSoundEnabled,
   setCardPlayPosition,
   setCardPreviewSize,
+  setFearTheme,
   setPopupDurationPreset,
 } from "./utils/settings";
 import { syncAllOverlays } from "./utils/overlays";
@@ -231,6 +235,7 @@ export const App: React.FC = () => {
   const [popupDuration, setPopupDurationState] = useState<PopupDurationPreset>(
     getPopupDurationPreset
   );
+  const [fearTheme, setFearThemeState] = useState<FearTheme>(getFearTheme);
   const [rollLog, setRollLog] = useState<RollPayload[]>(loadStoredRollLog);
   const [showFullLog, setShowFullLog] = useState(false);
 
@@ -283,6 +288,8 @@ export const App: React.FC = () => {
         setCardPlayPosState(getCardPlayPosition());
       } else if (e.key === POPUP_DURATION_KEY) {
         setPopupDurationState(getPopupDurationPreset());
+      } else if (e.key === FEAR_THEME_KEY) {
+        setFearThemeState(getFearTheme());
       }
     };
 
@@ -1288,6 +1295,30 @@ export const App: React.FC = () => {
 
             <div className="settings-row">
               <div className="settings-info">
+                <span className="settings-label">Fear Tracker Theme</span>
+                <span className="settings-desc">
+                  Classic Skulls or Gilded Obsidian-Gold (matches OBS HUD)
+                </span>
+              </div>
+              <div className="settings-seg">
+                {(["classic", "gilded"] as FearTheme[]).map((th) => (
+                  <button
+                    key={th}
+                    type="button"
+                    className={fearTheme === th ? "active" : ""}
+                    onClick={() => {
+                      setFearThemeState(th);
+                      setFearTheme(th);
+                    }}
+                  >
+                    {th === "classic" ? "Classic" : "Gilded"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-info">
                 <span className="settings-label">3D Dice Sounds</span>
                 <span className="settings-desc">
                   Audio effects inside the 3D dice tray
@@ -1490,6 +1521,7 @@ export const App: React.FC = () => {
             <FearCard
               fear={fear}
               isGM={isGM}
+              theme={fearTheme}
               onChange={(next) => saveFearToScene(next)}
             />
 

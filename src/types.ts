@@ -56,6 +56,7 @@ export const DICE_3D_SOUND_KEY = `${EXTENSION_ID}/dice-3d-sound`;
 export const CARD_PREVIEW_SIZE_KEY = `${EXTENSION_ID}/card-preview-size`;
 export const CARD_PLAY_POSITION_KEY = `${EXTENSION_ID}/card-play-position`;
 export const POPUP_DURATION_KEY = `${EXTENSION_ID}/popup-duration`;
+export const FEAR_THEME_KEY = `${EXTENSION_ID}/fear-theme`;
 
 export const MAX_FEAR = 12;
 
@@ -484,6 +485,7 @@ export interface SceneSettings {
 export type CardPreviewSize = "small" | "normal";
 export type CardPlayPosition = "bottom-right" | "center";
 export type PopupDurationPreset = "short" | "normal" | "long";
+export type FearTheme = "classic" | "gilded";
 
 export const DEFAULT_SCENE_SETTINGS: SceneSettings = {
   restMode: false,

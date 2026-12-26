@@ -5,6 +5,8 @@ import {
   CardPreviewSize,
   DICE_3D_AUTO_ROLL_KEY,
   DICE_3D_SOUND_KEY,
+  FEAR_THEME_KEY,
+  FearTheme,
   POPUP_DURATION_KEY,
   PopupDurationPreset,
 } from "../types";
@@ -98,4 +100,22 @@ export function getPopupDurationMs(kind: "roll" | "card"): number {
   if (preset === "short") return kind === "card" ? 5500 : 4500;
   if (preset === "long") return kind === "card" ? 14000 : 12000;
   return kind === "card" ? 8500 : 7000;
+}
+
+export function getFearTheme(): FearTheme {
+  try {
+    return localStorage.getItem(FEAR_THEME_KEY) === "gilded"
+      ? "gilded"
+      : "classic";
+  } catch {
+    return "classic";
+  }
+}
+
+export function setFearTheme(theme: FearTheme): void {
+  try {
+    localStorage.setItem(FEAR_THEME_KEY, theme);
+  } catch {
+    // Ignore storage errors
+  }
 }

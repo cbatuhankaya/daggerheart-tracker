@@ -368,6 +368,104 @@ input[type="number"] {
   opacity: 0.72;
 }
 
+/* Ornate Gilded Obsidian-Gold Fear Theme (matches Party HUD & OBS overlay) */
+.fear-card.theme-gilded {
+  background: #0a0b12;
+  border: 1px solid #946d28;
+  border-left: 3px solid #c99b44;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+}
+
+.fear-card.theme-gilded .fear-header {
+  background: linear-gradient(180deg, #171324 0%, #100e19 100%);
+  border-bottom: 1px solid rgba(201, 155, 68, 0.35);
+}
+
+.fear-card.theme-gilded .fear-title {
+  font-family: "Cinzel", Georgia, "Times New Roman", serif;
+  color: #fff3c7;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+
+.fear-card.theme-gilded .fear-count-pill {
+  background: rgba(126, 34, 206, 0.28);
+  color: #e9d5ff;
+  border: 1px solid rgba(192, 132, 252, 0.55);
+}
+
+.fear-skulls-grid.is-gilded {
+  position: relative;
+  padding: 10px 12px;
+  gap: 7px 5px;
+  background: radial-gradient(
+    ellipse at 50% 45%,
+    #211432 0%,
+    #110d1c 56%,
+    #08090f 100%
+  );
+  border: 2px solid #c99b44;
+  border-top-color: #f6e09e;
+  border-bottom-color: #7d5b20;
+  box-shadow:
+    inset 0 0 0 3px #090b12,
+    inset 0 0 0 4px rgba(236, 198, 114, 0.52),
+    inset 0 0 22px rgba(147, 51, 234, 0.16);
+}
+
+.fear-gilded-filigree {
+  position: absolute;
+  inset: 3px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.fg-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.fg-corner.tl {
+  top: -1px;
+  left: -1px;
+}
+
+.fg-corner.tr {
+  top: -1px;
+  right: -1px;
+  transform: scaleX(-1);
+}
+
+.fg-corner.bl {
+  bottom: -1px;
+  left: -1px;
+  transform: scaleY(-1);
+}
+
+.fg-corner.br {
+  bottom: -1px;
+  right: -1px;
+  transform: scale(-1, -1);
+}
+
+.fear-card.theme-gilded .fear-skull-btn {
+  position: relative;
+  z-index: 4;
+  padding: 1px;
+}
+
+.fear-card.theme-gilded .fear-skull-btn.is-active .fear-gilded-svg {
+  filter: drop-shadow(0 0 6px rgba(192, 132, 252, 0.72))
+    drop-shadow(0 0 2px rgba(246, 224, 158, 0.55));
+}
+
+.fear-card.theme-gilded .fear-skull-btn:not(.is-active) .fear-gilded-svg {
+  opacity: 0.78;
+}
+
 /* ==================== GROUPS & CARDS ==================== */
 .cards-container {
   flex: 1;

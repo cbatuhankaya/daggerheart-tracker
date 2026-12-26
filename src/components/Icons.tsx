@@ -169,6 +169,140 @@ export const FearSkullIcon: React.FC<{
   );
 };
 
+/**
+ * Ornate antique-gold & royal-amethyst faceted Fear crystal sigil
+ * crafted to harmonize with the Velutan/gold Party HUD & purple Fear d12.
+ */
+export const FearGildedIcon: React.FC<{
+  active: boolean;
+  size?: number;
+  uid?: string;
+}> = ({ active, size = 34, uid = "g" }) => {
+  const goldGradId = `fg-gold-${uid}`;
+  const gemGradId = `fg-gem-${uid}`;
+  const coreGlowId = `fg-core-${uid}`;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 48 48"
+      className={`fear-gilded-svg ${active ? "is-active" : "is-inactive"}`}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={goldGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          {active ? (
+            <>
+              <stop offset="0%" stopColor="#fff6d6" />
+              <stop offset="45%" stopColor="#e5be66" />
+              <stop offset="100%" stopColor="#946821" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#6a5430" />
+              <stop offset="50%" stopColor="#46371e" />
+              <stop offset="100%" stopColor="#261d10" />
+            </>
+          )}
+        </linearGradient>
+
+        <radialGradient id={gemGradId} cx="42%" cy="34%" r="68%">
+          {active ? (
+            <>
+              <stop offset="0%" stopColor="#f5d0fe" />
+              <stop offset="32%" stopColor="#c084fc" />
+              <stop offset="68%" stopColor="#7e22ce" />
+              <stop offset="100%" stopColor="#3b0764" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#1e1930" />
+              <stop offset="65%" stopColor="#110e1c" />
+              <stop offset="100%" stopColor="#08070d" />
+            </>
+          )}
+        </radialGradient>
+
+        {active && (
+          <radialGradient id={coreGlowId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
+            <stop offset="40%" stopColor="#f0abfc" stopOpacity="0.72" />
+            <stop offset="100%" stopColor="#9333ea" stopOpacity="0" />
+          </radialGradient>
+        )}
+      </defs>
+
+      {/* Outer sculpted antique-gold gothic diamond bezel */}
+      <polygon
+        points="24,2.5 39.5,14 43.5,24 39.5,34 24,45.5 8.5,34 4.5,24 8.5,14"
+        fill={active ? "#1a1126" : "#0b0a12"}
+        stroke={`url(#${goldGradId})`}
+        strokeWidth={active ? "2.1" : "1.5"}
+        strokeLinejoin="miter"
+      />
+
+      {/* Cardinal gold crown studs */}
+      <polygon
+        points="24,1.2 26.2,4.6 24,6.4 21.8,4.6"
+        fill={`url(#${goldGradId})`}
+      />
+      <polygon
+        points="24,46.8 26.2,43.4 24,41.6 21.8,43.4"
+        fill={`url(#${goldGradId})`}
+      />
+      <polygon
+        points="2.8,24 6.2,21.8 7.8,24 6.2,26.2"
+        fill={`url(#${goldGradId})`}
+      />
+      <polygon
+        points="45.2,24 41.8,21.8 40.2,24 41.8,26.2"
+        fill={`url(#${goldGradId})`}
+      />
+
+      {/* Inner faceted Fear crystal */}
+      <polygon
+        points="24,7.5 36.2,24 24,40.5 11.8,24"
+        fill={`url(#${gemGradId})`}
+        stroke={active ? "#f6e09e" : "#3f321c"}
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+
+      {/* Crystal facet geometry lines */}
+      <path
+        d="M24 7.5 L29.4 24 L24 40.5 L18.6 24 Z M11.8 24 L18.6 24 M29.4 24 L36.2 24 M24 7.5 L24 16 M24 32 L24 40.5"
+        fill="none"
+        stroke={active ? "rgba(255, 246, 214, 0.45)" : "rgba(180, 148, 86, 0.16)"}
+        strokeWidth="0.95"
+      />
+
+      {/* Luminous amethyst-gold Fear slit/core when active */}
+      {active ? (
+        <>
+          <circle cx="24" cy="24" r="9" fill={`url(#${coreGlowId})`} />
+          <polygon
+            points="24,15.5 26.3,24 24,32.5 21.7,24"
+            fill="#fff7ed"
+            opacity="0.92"
+          />
+          <polygon
+            points="24,18.2 25.1,24 24,29.8 22.9,24"
+            fill="#4c1d95"
+          />
+        </>
+      ) : (
+        <polygon
+          points="24,18.5 25.6,24 24,29.5 22.4,24"
+          fill="#06050a"
+          stroke="rgba(148, 120, 68, 0.2)"
+          strokeWidth="0.7"
+        />
+      )}
+    </svg>
+  );
+};
+
 export const DiceIcon: React.FC<IconProps> = ({ size = 13, className }) => (
   <svg
     width={size}
