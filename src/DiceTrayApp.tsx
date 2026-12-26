@@ -58,6 +58,12 @@ import {
   writeDiceTrayState,
   writePendingDiceTrayRequest,
 } from "./utils/diceTray";
+import {
+  createDiceMirrorChannel,
+  DiceMirrorMessage,
+  DiceMirrorSnapshot,
+  saveDiceMirrorSnapshot,
+} from "./utils/diceMirror";
 import { watchViewportChanges } from "./utils/viewportWatcher";
 
 import environmentHdr from "./dice3d/environment.hdr";
@@ -1128,6 +1134,122 @@ export const DiceTrayApp: React.FC = () => {
     [lastResult]
   );
 
+  // Mirror live 3D Dice Tray state & frames to Party HUD's compact 3D dice slot
+  const mirrorChannelRef = useRef<BroadcastChannel | null>(null);
+  const latestMirrorSnapshotRef = useRef<DiceMirrorSnapshot>({
+    mode: "idle",
+    dice: [],
+    banner: null,
+    updatedAt: Date.now(),
+  });
+
+  useEffect(() => {
+    const ch = createDiceMirrorChannel();
+    mirrorChannelRef.current = ch;
+    if (!ch) return;
+
+    const handleMsg = (ev: MessageEvent<DiceMirrorMessage>) => {
+      if (ev.data?.type === "request-sync") {
+        try {
+          ch.postMessage({
+            type: "snapshot",
+            snapshot: latestMirrorSnapshotRef.current,
+          } satisfies DiceMirrorMessage);
+        } catch {
+          // Ignore channel post errors
+        }
+      }
+    };
+    ch.addEventListener("message", handleMsg);
+    return () => {
+      ch.removeEventListener("message", handleMsg);
+      ch.close();
+      mirrorChannelRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    let snapshot: DiceMirrorSnapshot;
+    if (activeRoll) {
+      if (finishedTransforms) {
+        snapshot = {
+          mode: "finished",
+          rollKey: activeRoll.rollKey,
+          dice: activeRoll.dice,
+          transforms: finishedTransforms,
+          banner: resultBanner,
+          updatedAt: Date.now(),
+        };
+      } else {
+        const initialTransforms: Record<string, DiceTransform> = {};
+        for (const d of activeRoll.dice) {
+          const fixed = activeRoll.fixedTransforms?.[d.id];
+          if (fixed) {
+            initialTransforms[d.id] = fixed;
+          } else {
+            const thr = activeRoll.throws[d.id];
+            if (thr) {
+              initialTransforms[d.id] = {
+                position: thr.position,
+                rotation: thr.rotation,
+              };
+            }
+          }
+        }
+        snapshot = {
+          mode: "rolling",
+          rollKey: activeRoll.rollKey,
+          dice: activeRoll.dice,
+          transforms: initialTransforms,
+          banner: null,
+          updatedAt: Date.now(),
+        };
+      }
+    } else if (stagedDice.length > 0) {
+      snapshot = {
+        mode: "staged",
+        dice: stagedDice,
+        stagedTitle,
+        isPressingRoll: rollPressTime !== null,
+        banner: null,
+        updatedAt: Date.now(),
+      };
+    } else {
+      snapshot = {
+        mode: "idle",
+        dice: [],
+        banner: null,
+        updatedAt: Date.now(),
+      };
+    }
+
+    latestMirrorSnapshotRef.current = snapshot;
+    saveDiceMirrorSnapshot(snapshot);
+    try {
+      mirrorChannelRef.current?.postMessage({
+        type: "snapshot",
+        snapshot,
+      } satisfies DiceMirrorMessage);
+    } catch {
+      // Ignore channel post errors
+    }
+  }, [activeRoll, finishedTransforms, resultBanner, stagedDice, stagedTitle, rollPressTime]);
+
+  const handleMirrorLiveTransforms = useCallback(
+    (rollKey: string, transforms: Record<string, DiceTransform>) => {
+      try {
+        mirrorChannelRef.current?.postMessage({
+          type: "frame",
+          rollKey,
+          transforms,
+        } satisfies DiceMirrorMessage);
+      } catch {
+        // Ignore
+      }
+    },
+    []
+  );
+
   const canRerollAllFinished =
     Boolean(activeRoll) &&
     allValuesReady &&
@@ -1228,6 +1350,7 @@ export const DiceTrayApp: React.FC = () => {
                   finishedTransforms={finishedTransforms}
                   onRollFinished={handleDieFinished}
                   onRerollDie={handleRerollSingleDie}
+                  onLiveTransforms={handleMirrorLiveTransforms}
                 />
               )}
               <PerspectiveCamera

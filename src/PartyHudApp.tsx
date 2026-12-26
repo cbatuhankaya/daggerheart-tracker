@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import OBR, { isImage, Item } from "@owlbear-rodeo/sdk";
 import {
   isDaggerheartStats,
@@ -11,14 +11,22 @@ import {
   closePartyHudPopover,
   getSavedPartyHudColSide,
   getSavedPartyHudLayout,
+  getSavedPartyHudShowDice,
+  getSavedPartyHudShowStats,
   openPortraitEditorPopover,
   PartyHudColSide,
   PartyHudLayout,
   repositionPartyHudPopover,
   savePartyHudColSide,
   savePartyHudLayout,
+  savePartyHudShowDice,
+  savePartyHudShowStats,
   writePartyHudState,
 } from "./utils/partyHud";
+
+const LazyPartyHudDiceSlot = React.lazy(
+  () => import("./components/PartyHudDiceSlot")
+);
 import {
   readOrderFromMetadata,
   updateCharacterStats,
@@ -184,6 +192,10 @@ export const PartyHudApp: React.FC = () => {
   const [colSide, setColSide] = useState<PartyHudColSide>(
     getSavedPartyHudColSide
   );
+  const [showStats, setShowStats] = useState<boolean>(
+    getSavedPartyHudShowStats
+  );
+  const [showDice, setShowDice] = useState<boolean>(getSavedPartyHudShowDice);
   const [chromaBg, setChromaBg] = useState(false);
   const [showEvasion, setShowEvasion] = useState(false);
 
@@ -198,8 +210,8 @@ export const PartyHudApp: React.FC = () => {
   layoutRef.current = layout;
   const colSideRef = useRef(colSide);
   colSideRef.current = colSide;
-  const pcCountRef = useRef(5);
-  pcCountRef.current = Math.max(1, pcs.length);
+  const slotCountRef = useRef(5);
+  slotCountRef.current = Math.max(1, pcs.length + (showDice ? 1 : 0));
 
   useEffect(() => {
     setPcs(extractPcs(rawItems, sceneOrder));
@@ -298,7 +310,7 @@ export const PartyHudApp: React.FC = () => {
           vh,
           layoutRef.current,
           colSideRef.current,
-          pcCountRef.current
+          slotCountRef.current
         );
       });
 
@@ -367,7 +379,7 @@ export const PartyHudApp: React.FC = () => {
     };
   }, []);
 
-  // Re-anchor & resize cleanly whenever layout, side, or PC count changes
+  // Re-anchor & resize cleanly whenever layout, side, PC count, or Dice slot changes
   useEffect(() => {
     if (!obrReady) return;
     void (async () => {
@@ -381,13 +393,13 @@ export const PartyHudApp: React.FC = () => {
           vh,
           layout,
           colSide,
-          Math.max(1, pcs.length)
+          Math.max(1, pcs.length + (showDice ? 1 : 0))
         );
       } catch {
         // Ignore
       }
     })();
-  }, [obrReady, layout, colSide, pcs.length]);
+  }, [obrReady, layout, colSide, pcs.length, showDice]);
 
   const adjustPool = (tokenId: string, poolKey: PoolKey, delta: number) => {
     void updateCharacterStats(tokenId, (prev) => {
@@ -426,7 +438,39 @@ export const PartyHudApp: React.FC = () => {
     savePartyHudColSide(next);
   };
 
-  const pcCount = Math.max(1, pcs.length);
+  const handleToggleStats = () => {
+    setShowStats((prev) => {
+      const next = !prev;
+      savePartyHudShowStats(next);
+      return next;
+    });
+  };
+
+  const handleToggleDice = () => {
+    setShowDice((prev) => {
+      const next = !prev;
+      savePartyHudShowDice(next);
+      return next;
+    });
+  };
+
+  const totalSlots = pcs.length + (showDice ? 1 : 0);
+  const cornerFiligreeSet = (
+    <>
+      <span className="sh-corner tl">
+        <CornerFiligree />
+      </span>
+      <span className="sh-corner tr">
+        <CornerFiligree />
+      </span>
+      <span className="sh-corner bl">
+        <CornerFiligree />
+      </span>
+      <span className="sh-corner br">
+        <CornerFiligree />
+      </span>
+    </>
+  );
 
   return (
     <div
@@ -460,12 +504,32 @@ export const PartyHudApp: React.FC = () => {
 
         <button
           type="button"
-          className={`sh-btn ${showEvasion ? "is-active" : ""}`}
-          title="Show / Hide Evasion badge"
-          onClick={() => setShowEvasion((v) => !v)}
+          className={`sh-btn ${showStats ? "is-active" : ""}`}
+          title="Show / Hide HP, Armor, Stress & Hope bars (keeps character names)"
+          onClick={handleToggleStats}
         >
-          EVA
+          Stats
         </button>
+
+        <button
+          type="button"
+          className={`sh-btn ${showDice ? "is-active" : ""}`}
+          title="Show / Hide compact live 3D Dice Mirror slot"
+          onClick={handleToggleDice}
+        >
+          Dice
+        </button>
+
+        {showStats && (
+          <button
+            type="button"
+            className={`sh-btn ${showEvasion ? "is-active" : ""}`}
+            title="Show / Hide Evasion badge"
+            onClick={() => setShowEvasion((v) => !v)}
+          >
+            EVA
+          </button>
+        )}
 
         <button
           type="button"
@@ -490,7 +554,7 @@ export const PartyHudApp: React.FC = () => {
       <div className="stream-hud-housing">
         <div className="stream-hud-top-rail" />
 
-        {pcs.length === 0 ? (
+        {totalSlots === 0 ? (
           <div className="stream-hud-empty">
             No tracked PCs in scene yet. Add PC tokens to Tracker to display
             them here.
@@ -501,10 +565,10 @@ export const PartyHudApp: React.FC = () => {
             style={
               layout === "row"
                 ? {
-                    gridTemplateColumns: `repeat(${pcCount}, minmax(0, 1fr))`,
+                    gridTemplateColumns: `repeat(${totalSlots}, minmax(0, 1fr))`,
                   }
                 : {
-                    gridTemplateRows: `repeat(${pcCount}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${totalSlots}, minmax(0, 1fr))`,
                   }
             }
           >
@@ -532,7 +596,9 @@ export const PartyHudApp: React.FC = () => {
                 <div
                   key={pc.tokenId}
                   ref={idx === 0 ? firstFrameRef : undefined}
-                  className="stream-pc-frame"
+                  className={`stream-pc-frame ${
+                    showStats ? "" : "is-stats-hidden"
+                  }`}
                 >
                   {/* Seamless metallic divider pillar between adjacent frames */}
                   {idx > 0 && (
@@ -554,20 +620,7 @@ export const PartyHudApp: React.FC = () => {
                   <div className="stream-pc-scrim" />
 
                   {/* Inner ornate gold filigree & 4 corner flourishes */}
-                  <div className="stream-pc-filigree">
-                    <span className="sh-corner tl">
-                      <CornerFiligree />
-                    </span>
-                    <span className="sh-corner tr">
-                      <CornerFiligree />
-                    </span>
-                    <span className="sh-corner bl">
-                      <CornerFiligree />
-                    </span>
-                    <span className="sh-corner br">
-                      <CornerFiligree />
-                    </span>
-                  </div>
+                  <div className="stream-pc-filigree">{cornerFiligreeSet}</div>
 
                   {/* Quick hover edit shortcut per PC */}
                   <button
@@ -579,106 +632,135 @@ export const PartyHudApp: React.FC = () => {
                     ✎
                   </button>
 
-                  {/* Optional Evasion badge top-right */}
-                  {showEvasion && (
+                  {/* Optional Evasion badge top-right (only when Stats are visible) */}
+                  {showStats && showEvasion && (
                     <div className="stream-eva-badge" title="Evasion">
                       <EvasionIcon size={10} />
                       <span>{stats.evasionOrDifficulty}</span>
                     </div>
                   )}
 
-                  {/* Sleek Translucent Bottom Overlay: Name -> HP Bar -> Armor / Stress / Hope */}
+                  {/* Sleek Translucent Bottom Overlay: Name (-> HP Bar -> Armor / Stress / Hope when Stats ON) */}
                   <div className="stream-pc-overlay-footer">
                     <div className="stream-pc-name" title={stats.name}>
                       {stats.name}
                     </div>
 
-                    {/* Sleek HP Bar (Left click -1, Right click +1) */}
-                    <button
-                      type="button"
-                      className="stream-hp-bar-btn"
-                      title="HP — Left click: -1 · Right click: +1"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        adjustPool(pc.tokenId, "hp", -1);
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        adjustPool(pc.tokenId, "hp", +1);
-                      }}
-                    >
-                      <span
-                        className="stream-hp-fill"
-                        style={{ width: `${hpPct}%` }}
-                      />
-                      <span className="stream-hp-text">
-                        {stats.hp.current} / {stats.hp.max}
-                      </span>
-                    </button>
+                    {showStats && (
+                      <>
+                        {/* Sleek HP Bar (Left click -1, Right click +1) */}
+                        <button
+                          type="button"
+                          className="stream-hp-bar-btn"
+                          title="HP — Left click: -1 · Right click: +1"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            adjustPool(pc.tokenId, "hp", -1);
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            adjustPool(pc.tokenId, "hp", +1);
+                          }}
+                        >
+                          <span
+                            className="stream-hp-fill"
+                            style={{ width: `${hpPct}%` }}
+                          />
+                          <span className="stream-hp-text">
+                            {stats.hp.current} / {stats.hp.max}
+                          </span>
+                        </button>
 
-                    {/* Single translucent row: Armor · Stress · Hope */}
-                    <div className="stream-res-row">
-                      <button
-                        type="button"
-                        className="stream-res-pill armor"
-                        title="Armor — Left click: -1 · Right click: +1"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "armor", -1);
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "armor", +1);
-                        }}
-                      >
-                        <ArmorIcon size={10} />
-                        <span>
-                          {stats.armor.current}/{stats.armor.max}
-                        </span>
-                      </button>
+                        {/* Single translucent row: Armor · Stress · Hope */}
+                        <div className="stream-res-row">
+                          <button
+                            type="button"
+                            className="stream-res-pill armor"
+                            title="Armor — Left click: -1 · Right click: +1"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "armor", -1);
+                            }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "armor", +1);
+                            }}
+                          >
+                            <ArmorIcon size={10} />
+                            <span>
+                              {stats.armor.current}/{stats.armor.max}
+                            </span>
+                          </button>
 
-                      <button
-                        type="button"
-                        className="stream-res-pill stress"
-                        title="Stress — Left click: -1 · Right click: +1"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "stress", -1);
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "stress", +1);
-                        }}
-                      >
-                        <StressIcon size={10} />
-                        <span>
-                          {stats.stress.current}/{stats.stress.max}
-                        </span>
-                      </button>
+                          <button
+                            type="button"
+                            className="stream-res-pill stress"
+                            title="Stress — Left click: -1 · Right click: +1"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "stress", -1);
+                            }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "stress", +1);
+                            }}
+                          >
+                            <StressIcon size={10} />
+                            <span>
+                              {stats.stress.current}/{stats.stress.max}
+                            </span>
+                          </button>
 
-                      <button
-                        type="button"
-                        className="stream-res-pill hope"
-                        title="Hope — Left click: -1 · Right click: +1"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "hope", -1);
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          adjustPool(pc.tokenId, "hope", +1);
-                        }}
-                      >
-                        <HopeIcon size={10} />
-                        <span>
-                          {stats.hope.current}/{stats.hope.max}
-                        </span>
-                      </button>
-                    </div>
+                          <button
+                            type="button"
+                            className="stream-res-pill hope"
+                            title="Hope — Left click: -1 · Right click: +1"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "hope", -1);
+                            }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              adjustPool(pc.tokenId, "hope", +1);
+                            }}
+                          >
+                            <HopeIcon size={10} />
+                            <span>
+                              {stats.hope.current}/{stats.hope.max}
+                            </span>
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               );
             })}
+
+            {showDice && (
+              <Suspense
+                fallback={
+                  <div className="stream-pc-frame stream-dice-frame">
+                    {pcs.length > 0 && (
+                      <>
+                        <div className="stream-divider-bar" />
+                        <div className="stream-divider-gem a" />
+                        <div className="stream-divider-gem b" />
+                      </>
+                    )}
+                    <div className="stream-dice-felt" />
+                    <div className="stream-pc-filigree">
+                      {cornerFiligreeSet}
+                    </div>
+                  </div>
+                }
+              >
+                <LazyPartyHudDiceSlot
+                  showDivider={pcs.length > 0}
+                  cornerFiligree={cornerFiligreeSet}
+                />
+              </Suspense>
+            )}
           </div>
         )}
       </div>
