@@ -4315,15 +4315,14 @@ input[type="number"] {
   flex: 1;
   min-height: 0;
   background: #090b12;
-  padding: 5px;
+  padding: 3px 0 0 0;
   border: 2px solid #c99b44;
   border-top-color: #f6e09e;
-  border-bottom-color: #7d5b20;
+  border-bottom-color: #c99b44;
   border-radius: 5px;
   box-shadow:
     0 12px 30px rgba(0, 0, 0, 0.85),
-    inset 0 1px 0 rgba(255, 245, 204, 0.45),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.9);
+    inset 0 1px 0 rgba(255, 245, 204, 0.45);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -4334,7 +4333,7 @@ input[type="number"] {
   top: 0;
   left: 0;
   right: 0;
-  height: 4px;
+  height: 3px;
   background: linear-gradient(
     90deg,
     #7b581e 0%,
@@ -4394,14 +4393,14 @@ input[type="number"] {
 
 .stream-pc-scrim {
   position: absolute;
-  inset: 0;
+  inset: 3px;
   background: linear-gradient(
     180deg,
-    rgba(6, 8, 14, 0.14) 0%,
-    rgba(6, 8, 14, 0) 24%,
-    rgba(6, 8, 14, 0.04) 56%,
-    rgba(6, 8, 14, 0.56) 78%,
-    rgba(6, 8, 14, 0.84) 100%
+    rgba(6, 8, 14, 0.08) 0%,
+    rgba(6, 8, 14, 0) 22%,
+    rgba(6, 8, 14, 0) 60%,
+    rgba(6, 8, 14, 0.42) 82%,
+    rgba(6, 8, 14, 0.66) 100%
   );
   z-index: 8;
   pointer-events: none;
@@ -4706,11 +4705,11 @@ input[type="number"] {
 .stream-pc-frame.is-stats-hidden .stream-pc-scrim {
   background: linear-gradient(
     180deg,
-    rgba(6, 8, 14, 0.1) 0%,
-    rgba(6, 8, 14, 0) 24%,
-    rgba(6, 8, 14, 0) 70%,
-    rgba(6, 8, 14, 0.55) 88%,
-    rgba(6, 8, 14, 0.84) 100%
+    rgba(6, 8, 14, 0.06) 0%,
+    rgba(6, 8, 14, 0) 22%,
+    rgba(6, 8, 14, 0) 76%,
+    rgba(6, 8, 14, 0.34) 90%,
+    rgba(6, 8, 14, 0.54) 100%
   );
 }
 
