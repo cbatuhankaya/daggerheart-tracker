@@ -11,8 +11,10 @@ import { closePortraitEditorPopover } from "./utils/partyHud";
 import {
   computePortraitRect,
   DEFAULT_PORTRAIT_TRANSFORM,
+  deletePortraitBlob,
   getCharacterPortraitKey,
   loadAllPortraitTransforms,
+  loadPortraitBlob,
   loadPortraitBlobForCharacter,
   normalizePortraitTransform,
   PortraitTransform,
@@ -23,6 +25,19 @@ import {
 } from "./utils/portraitStore";
 
 type HandleId = "move" | "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+
+interface HistorySnapshot {
+  transform: PortraitTransform;
+  /** Defined only when an action replaced or cleared the custom image blob */
+  blob?: Blob | null;
+}
+
+interface HistoryStack {
+  past: HistorySnapshot[];
+  future: HistorySnapshot[];
+}
+
+const MAX_UNDO_HISTORY = 50;
 
 function extractPcs(items: Item[], order: string[]): TrackedCharacter[] {
   const orderMap = new Map<string, number>();
@@ -88,6 +103,7 @@ export const PortraitEditorApp: React.FC = () => {
     alt: false,
   });
 
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [stageBox, setStageBox] = useState<{ w: number; h: number }>({
@@ -95,8 +111,15 @@ export const PortraitEditorApp: React.FC = () => {
     h: 430,
   });
 
+  const historyRef = useRef<Record<string, HistoryStack>>({});
+  const [, setHistoryVersion] = useState(0);
+  const wheelBurstRef = useRef<{ storageKey: string; timer: number } | null>(
+    null
+  );
+
   const dragOpRef = useRef<{
     storageKey: string;
+    tokenId: string;
     handle: HandleId;
     startX: number;
     startY: number;
@@ -106,7 +129,11 @@ export const PortraitEditorApp: React.FC = () => {
     frameH: number;
     pointerId: number;
     el: HTMLElement;
+    didMutate: boolean;
   } | null>(null);
+
+  const handleUndoRef = useRef<() => Promise<void>>(async () => {});
+  const handleRedoRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     setPcs(extractPcs(rawItems, sceneOrder));
@@ -132,12 +159,33 @@ export const PortraitEditorApp: React.FC = () => {
       );
     });
 
+    shellRef.current?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         void closePortraitEditorPopover();
-      } else {
-        setModKeys({ shift: e.shiftKey, alt: e.altKey });
+        return;
       }
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        if (e.code === "KeyZ" || lower === "z") {
+          e.preventDefault();
+          if (e.shiftKey) {
+            void handleRedoRef.current();
+          } else {
+            void handleUndoRef.current();
+          }
+          return;
+        }
+        if (e.code === "KeyY" || lower === "y") {
+          e.preventDefault();
+          void handleRedoRef.current();
+          return;
+        }
+      }
+
+      setModKeys({ shift: e.shiftKey, alt: e.altKey });
     };
     const onKeyUp = (e: KeyboardEvent) => {
       setModKeys({ shift: e.shiftKey, alt: e.altKey });
@@ -154,6 +202,10 @@ export const PortraitEditorApp: React.FC = () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      if (wheelBurstRef.current) {
+        window.clearTimeout(wheelBurstRef.current.timer);
+        wheelBurstRef.current = null;
+      }
     };
   }, []);
 
@@ -258,13 +310,137 @@ export const PortraitEditorApp: React.FC = () => {
   );
 
   const commitTransform = (
-    tokenId: string,
+    storageKey: string,
     next: PortraitTransform,
-    imageChanged = false
+    imageChanged = false,
+    tokenId?: string
   ) => {
-    const updatedAll = savePortraitTransform(tokenId, next, imageChanged);
+    const updatedAll = savePortraitTransform(
+      storageKey,
+      next,
+      imageChanged,
+      tokenId
+    );
     setTransforms(updatedAll);
   };
+
+  const getHistoryStack = (storageKey: string): HistoryStack => {
+    let stack = historyRef.current[storageKey];
+    if (!stack) {
+      stack = { past: [], future: [] };
+      historyRef.current[storageKey] = stack;
+    }
+    return stack;
+  };
+
+  const pushHistory = (storageKey: string, snapshot: HistorySnapshot) => {
+    if (!storageKey) return;
+    const stack = getHistoryStack(storageKey);
+    stack.past.push({
+      transform: { ...snapshot.transform },
+      blob: snapshot.blob,
+    });
+    if (stack.past.length > MAX_UNDO_HISTORY) {
+      stack.past.shift();
+    }
+    stack.future = [];
+    setHistoryVersion((v) => v + 1);
+  };
+
+  const handleUndo = async () => {
+    if (!activePc || !activeStorageKey || dragOpRef.current) return;
+    const stack = getHistoryStack(activeStorageKey);
+    if (stack.past.length === 0) return;
+
+    if (wheelBurstRef.current) {
+      window.clearTimeout(wheelBurstRef.current.timer);
+      wheelBurstRef.current = null;
+    }
+
+    const prevSnap = stack.past.pop()!;
+    const imageChanged = prevSnap.blob !== undefined;
+
+    if (imageChanged) {
+      const currentBlob = activeTransform.hasCustomImage
+        ? await loadPortraitBlob(activeStorageKey)
+        : null;
+      stack.future.push({
+        transform: { ...activeTransform },
+        blob: currentBlob,
+      });
+
+      if (prevSnap.blob instanceof Blob) {
+        await savePortraitBlob(activeStorageKey, prevSnap.blob).catch(() => {});
+      } else {
+        await deletePortraitBlob(activeStorageKey).catch(() => {});
+      }
+    } else {
+      stack.future.push({ transform: { ...activeTransform } });
+    }
+
+    commitTransform(
+      activeStorageKey,
+      prevSnap.transform,
+      imageChanged,
+      activePc.tokenId
+    );
+    if (imageChanged) {
+      setImageVersion((v) => v + 1);
+    }
+    setHistoryVersion((v) => v + 1);
+  };
+
+  const handleRedo = async () => {
+    if (!activePc || !activeStorageKey || dragOpRef.current) return;
+    const stack = getHistoryStack(activeStorageKey);
+    if (stack.future.length === 0) return;
+
+    if (wheelBurstRef.current) {
+      window.clearTimeout(wheelBurstRef.current.timer);
+      wheelBurstRef.current = null;
+    }
+
+    const nextSnap = stack.future.pop()!;
+    const imageChanged = nextSnap.blob !== undefined;
+
+    if (imageChanged) {
+      const currentBlob = activeTransform.hasCustomImage
+        ? await loadPortraitBlob(activeStorageKey)
+        : null;
+      stack.past.push({
+        transform: { ...activeTransform },
+        blob: currentBlob,
+      });
+
+      if (nextSnap.blob instanceof Blob) {
+        await savePortraitBlob(activeStorageKey, nextSnap.blob).catch(() => {});
+      } else {
+        await deletePortraitBlob(activeStorageKey).catch(() => {});
+      }
+    } else {
+      stack.past.push({ transform: { ...activeTransform } });
+    }
+
+    commitTransform(
+      activeStorageKey,
+      nextSnap.transform,
+      imageChanged,
+      activePc.tokenId
+    );
+    if (imageChanged) {
+      setImageVersion((v) => v + 1);
+    }
+    setHistoryVersion((v) => v + 1);
+  };
+
+  handleUndoRef.current = handleUndo;
+  handleRedoRef.current = handleRedo;
+
+  const activeHistory = activeStorageKey
+    ? historyRef.current[activeStorageKey]
+    : undefined;
+  const canUndo = Boolean(activeHistory && activeHistory.past.length > 0);
+  const canRedo = Boolean(activeHistory && activeHistory.future.length > 0);
 
   // Global OBS-style pointer drag/scale/Shift-stretch/Alt-crop loop
   useEffect(() => {
@@ -400,7 +576,13 @@ export const PortraitEditorApp: React.FC = () => {
         next.y = (newTop + newDrawH / 2 - fH / 2) / fH;
       }
 
-      commitTransform(op.storageKey, normalizePortraitTransform(next));
+      op.didMutate = true;
+      commitTransform(
+        op.storageKey,
+        normalizePortraitTransform(next),
+        false,
+        op.tokenId
+      );
     };
 
     const onUp = (e: PointerEvent) => {
@@ -412,6 +594,9 @@ export const PortraitEditorApp: React.FC = () => {
         }
       } catch {
         // Ignore
+      }
+      if (op.didMutate) {
+        pushHistory(op.storageKey, { transform: op.orig });
       }
       dragOpRef.current = null;
     };
@@ -438,8 +623,10 @@ export const PortraitEditorApp: React.FC = () => {
     } catch {
       // Ignore
     }
+    shellRef.current?.focus();
     dragOpRef.current = {
       storageKey: activeStorageKey,
+      tokenId: activePc.tokenId,
       handle,
       startX: e.clientX,
       startY: e.clientY,
@@ -449,6 +636,7 @@ export const PortraitEditorApp: React.FC = () => {
       frameH,
       pointerId: e.pointerId,
       el: e.currentTarget,
+      didMutate: false,
     };
   };
 
@@ -456,6 +644,13 @@ export const PortraitEditorApp: React.FC = () => {
     if (!activePc || !activeStorageKey || !file.type.startsWith("image/")) {
       return;
     }
+    const prevBlob = activeTransform.hasCustomImage
+      ? await loadPortraitBlobForCharacter(activePc.stats.name, activePc.tokenId)
+      : null;
+    pushHistory(activeStorageKey, {
+      transform: { ...activeTransform },
+      blob: prevBlob,
+    });
     await savePortraitBlob(activeStorageKey, file);
     commitTransform(
       activeStorageKey,
@@ -464,45 +659,65 @@ export const PortraitEditorApp: React.FC = () => {
         hasCustomImage: true,
         updatedAt: Date.now(),
       },
-      true
+      true,
+      activePc.tokenId
     );
     setImageVersion((v) => v + 1);
   };
 
   const handleFillFrame = () => {
     if (!activePc || !activeStorageKey) return;
-    commitTransform(activeStorageKey, {
-      ...activeTransform,
-      x: 0,
-      y: 0,
-      scaleX: 1,
-      scaleY: 1,
-      cropLeft: 0,
-      cropRight: 0,
-      cropTop: 0,
-      cropBottom: 0,
-    });
+    pushHistory(activeStorageKey, { transform: { ...activeTransform } });
+    commitTransform(
+      activeStorageKey,
+      {
+        ...activeTransform,
+        x: 0,
+        y: 0,
+        scaleX: 1,
+        scaleY: 1,
+        cropLeft: 0,
+        cropRight: 0,
+        cropTop: 0,
+        cropBottom: 0,
+      },
+      false,
+      activePc.tokenId
+    );
   };
 
   const handleStretchToExactFrame = () => {
     if (!activePc || !activeStorageKey) return;
+    pushHistory(activeStorageKey, { transform: { ...activeTransform } });
     const sx = frameW / Math.max(1, rect.baseW);
     const sy = frameH / Math.max(1, rect.baseH);
-    commitTransform(activeStorageKey, {
-      ...activeTransform,
-      x: 0,
-      y: 0,
-      scaleX: sx,
-      scaleY: sy,
-      cropLeft: 0,
-      cropRight: 0,
-      cropTop: 0,
-      cropBottom: 0,
-    });
+    commitTransform(
+      activeStorageKey,
+      {
+        ...activeTransform,
+        x: 0,
+        y: 0,
+        scaleX: sx,
+        scaleY: sy,
+        cropLeft: 0,
+        cropRight: 0,
+        cropTop: 0,
+        cropBottom: 0,
+      },
+      false,
+      activePc.tokenId
+    );
   };
 
   const handleResetAll = async () => {
-    if (!activePc) return;
+    if (!activePc || !activeStorageKey) return;
+    const prevBlob = activeTransform.hasCustomImage
+      ? await loadPortraitBlobForCharacter(activePc.stats.name, activePc.tokenId)
+      : null;
+    pushHistory(activeStorageKey, {
+      transform: { ...activeTransform },
+      blob: prevBlob,
+    });
     const updated = await resetPortraitCompletely(
       activePc.stats.name,
       activePc.tokenId
@@ -529,6 +744,8 @@ export const PortraitEditorApp: React.FC = () => {
 
   return (
     <div
+      ref={shellRef}
+      tabIndex={-1}
       className={`pe-shell ${fileDragOver ? "is-file-over" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
@@ -587,6 +804,22 @@ export const PortraitEditorApp: React.FC = () => {
         onWheel={(e) => {
           if (!activePc || !activeStorageKey) return;
           e.preventDefault();
+          if (
+            !wheelBurstRef.current ||
+            wheelBurstRef.current.storageKey !== activeStorageKey
+          ) {
+            pushHistory(activeStorageKey, {
+              transform: { ...activeTransform },
+            });
+          } else {
+            window.clearTimeout(wheelBurstRef.current.timer);
+          }
+          wheelBurstRef.current = {
+            storageKey: activeStorageKey,
+            timer: window.setTimeout(() => {
+              wheelBurstRef.current = null;
+            }, 450),
+          };
           const factor = e.deltaY < 0 ? 1.07 : 0.93;
           commitTransform(
             activeStorageKey,
@@ -594,7 +827,9 @@ export const PortraitEditorApp: React.FC = () => {
               ...activeTransform,
               scaleX: activeTransform.scaleX * factor,
               scaleY: activeTransform.scaleY * factor,
-            })
+            }),
+            false,
+            activePc.tokenId
           );
         }}
       >
@@ -730,6 +965,24 @@ export const PortraitEditorApp: React.FC = () => {
           </button>
           <button
             type="button"
+            className="pe-btn"
+            disabled={!canUndo}
+            title="Undo (Ctrl+Z)"
+            onClick={() => void handleUndo()}
+          >
+            ↶ Undo
+          </button>
+          <button
+            type="button"
+            className="pe-btn"
+            disabled={!canRedo}
+            title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
+            onClick={() => void handleRedo()}
+          >
+            ↷
+          </button>
+          <button
+            type="button"
             className="pe-btn danger"
             title="Remove custom image and reset position/crop"
             onClick={() => void handleResetAll()}
@@ -753,6 +1006,9 @@ export const PortraitEditorApp: React.FC = () => {
           </span>
           <span>
             <b>Scroll</b> Zoom
+          </span>
+          <span>
+            <b>Ctrl+Z</b> Undo
           </span>
         </div>
 

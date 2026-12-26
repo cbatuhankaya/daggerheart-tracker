@@ -28,11 +28,14 @@ import {
 import {
   computePortraitRect,
   getCharacterPortraitKey,
+  getRememberedPortraitKeyForToken,
   loadAllPortraitTransforms,
   loadPortraitBlobForCharacter,
+  migratePortraitOnRename,
   normalizePortraitTransform,
   PORTRAIT_TRANSFORMS_KEY,
   PortraitTransform,
+  rememberTokenPortraitKey,
   resolvePortraitTransform,
 } from "./utils/portraitStore";
 import { watchViewportChanges } from "./utils/viewportWatcher";
@@ -243,15 +246,45 @@ export const PartyHudApp: React.FC = () => {
     setBlobUrls({ ...blobUrlsRef.current });
   };
 
-  // Initial load of custom blobs for all tracked PCs (automatically matches across scenes by character name)
+  // Initial load + seamless auto-migration if a character was renamed (by GM or Player)
   useEffect(() => {
     for (const pc of pcs) {
       const nameKey = getCharacterPortraitKey(pc.stats.name, pc.tokenId);
-      const { transform } = resolvePortraitTransform(
+      const rememberedKey = getRememberedPortraitKeyForToken(pc.tokenId);
+
+      // If this tokenId was previously associated with a different character name, auto-migrate its portrait!
+      if (
+        rememberedKey &&
+        rememberedKey !== nameKey &&
+        !transforms[nameKey] &&
+        transforms[rememberedKey]
+      ) {
+        void migratePortraitOnRename(
+          rememberedKey,
+          pc.stats.name,
+          pc.tokenId
+        ).then((updated) => {
+          if (updated) {
+            setTransforms(updated);
+            if (updated[nameKey]?.hasCustomImage) {
+              void reloadBlobForPc(nameKey, pc.stats.name, pc.tokenId, true);
+            }
+          }
+        });
+        continue;
+      }
+
+      const { key: resolvedKey, transform } = resolvePortraitTransform(
         transforms,
         pc.stats.name,
         pc.tokenId
       );
+      if (transforms[nameKey]) {
+        rememberTokenPortraitKey(pc.tokenId, nameKey);
+      } else if (resolvedKey && transforms[resolvedKey]) {
+        rememberTokenPortraitKey(pc.tokenId, resolvedKey);
+      }
+
       if (transform.hasCustomImage && !blobUrlsRef.current[nameKey]) {
         void reloadBlobForPc(nameKey, pc.stats.name, pc.tokenId, true);
       }
@@ -551,15 +584,14 @@ export const PartyHudApp: React.FC = () => {
             {pcs.map((pc, idx) => {
               const { stats } = pc;
               const nameKey = getCharacterPortraitKey(stats.name, pc.tokenId);
-              const { transform } = resolvePortraitTransform(
+              const { key: resolvedKey, transform } = resolvePortraitTransform(
                 transforms,
                 stats.name,
                 pc.tokenId
               );
+              const customUrl = blobUrls[nameKey] || blobUrls[resolvedKey];
               const imgSrc =
-                transform.hasCustomImage && blobUrls[nameKey]
-                  ? blobUrls[nameKey]
-                  : pc.imageUrl;
+                transform.hasCustomImage && customUrl ? customUrl : pc.imageUrl;
               const hpPct =
                 stats.hp.max > 0
                   ? Math.max(

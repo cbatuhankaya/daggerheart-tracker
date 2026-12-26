@@ -35,9 +35,53 @@ export const DEFAULT_PORTRAIT_TRANSFORM: PortraitTransform = {
 
 export const PORTRAIT_TRANSFORMS_KEY =
   "com.daggerheart.tracker/hud-portrait-transforms-v3";
+export const PORTRAIT_TOKEN_MAP_KEY =
+  "com.daggerheart.tracker/hud-portrait-token-map-v1";
 
 const IDB_NAME = "daggerheart-tracker-portraits";
 const IDB_STORE = "images";
+
+function loadPortraitTokenMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(PORTRAIT_TOKEN_MAP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "string" && v) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function savePortraitTokenMap(map: Record<string, string>): void {
+  try {
+    localStorage.setItem(PORTRAIT_TOKEN_MAP_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function rememberTokenPortraitKey(
+  tokenId: string,
+  storageKey: string
+): void {
+  if (!tokenId || !storageKey) return;
+  const map = loadPortraitTokenMap();
+  if (map[tokenId] === storageKey) return;
+  map[tokenId] = storageKey;
+  savePortraitTokenMap(map);
+}
+
+export function getRememberedPortraitKeyForToken(
+  tokenId: string
+): string | null {
+  if (!tokenId) return null;
+  return loadPortraitTokenMap()[tokenId] ?? null;
+}
 
 /**
  * Stable cross-scene key based on normalized character name so portraits and
@@ -59,6 +103,10 @@ export function resolvePortraitTransform(
   const nameKey = getCharacterPortraitKey(characterName, tokenId);
   if (all[nameKey]) {
     return { key: nameKey, transform: all[nameKey] };
+  }
+  const rememberedKey = getRememberedPortraitKeyForToken(tokenId);
+  if (rememberedKey && all[rememberedKey]) {
+    return { key: rememberedKey, transform: all[rememberedKey] };
   }
   if (all[tokenId]) {
     return { key: tokenId, transform: all[tokenId] };
@@ -130,6 +178,16 @@ export async function loadPortraitBlobForCharacter(
   const nameKey = getCharacterPortraitKey(characterName, tokenId);
   const byName = await loadPortraitBlob(nameKey);
   if (byName) return byName;
+
+  const rememberedKey = getRememberedPortraitKeyForToken(tokenId);
+  if (rememberedKey && rememberedKey !== nameKey) {
+    const byOld = await loadPortraitBlob(rememberedKey);
+    if (byOld) {
+      await savePortraitBlob(nameKey, byOld).catch(() => {});
+      return byOld;
+    }
+  }
+
   if (nameKey !== tokenId) {
     const legacy = await loadPortraitBlob(tokenId);
     if (legacy) {
@@ -139,6 +197,111 @@ export async function loadPortraitBlobForCharacter(
     }
   }
   return null;
+}
+
+/**
+ * Migrates a character's custom OBS portrait blob + transform seamlessly
+ * when their name is edited, so renaming never resets their artwork back to the map token.
+ */
+export async function migratePortraitOnRename(
+  oldNameOrKey: string,
+  newName: string,
+  tokenId: string
+): Promise<Record<string, PortraitTransform> | null> {
+  const oldKey = oldNameOrKey.startsWith("name:")
+    ? oldNameOrKey
+    : getCharacterPortraitKey(oldNameOrKey, tokenId);
+  const newKey = getCharacterPortraitKey(newName, tokenId);
+
+  if (!newKey || oldKey === newKey) {
+    if (tokenId && newKey) rememberTokenPortraitKey(tokenId, newKey);
+    return null;
+  }
+
+  const all = loadAllPortraitTransforms();
+  // Do not overwrite if a custom portrait already exists under the new name
+  if (all[newKey]) {
+    rememberTokenPortraitKey(tokenId, newKey);
+    return null;
+  }
+
+  const sourceKey = all[oldKey] ? oldKey : all[tokenId] ? tokenId : null;
+  if (!sourceKey) {
+    // Still check if an orphan IndexedDB blob exists under oldKey
+    const orphanBlob = await loadPortraitBlob(oldKey);
+    if (!orphanBlob) return null;
+    await savePortraitBlob(newKey, orphanBlob).catch(() => {});
+    await deletePortraitBlob(oldKey).catch(() => {});
+    const nextTransform = normalizePortraitTransform({
+      ...DEFAULT_PORTRAIT_TRANSFORM,
+      hasCustomImage: true,
+      updatedAt: Date.now(),
+    });
+    all[newKey] = nextTransform;
+    try {
+      localStorage.setItem(PORTRAIT_TRANSFORMS_KEY, JSON.stringify(all));
+    } catch {
+      // Ignore
+    }
+    rememberTokenPortraitKey(tokenId, newKey);
+    void OBR.broadcast
+      .sendMessage(
+        PORTRAIT_UPDATE_CHANNEL,
+        {
+          storageKey: newKey,
+          legacyTokenId: oldKey,
+          transform: nextTransform,
+          imageChanged: true,
+        },
+        { destination: "LOCAL" }
+      )
+      .catch(() => {});
+    return all;
+  }
+
+  const sourceTransform = all[sourceKey];
+  const migratedTransform = normalizePortraitTransform({
+    ...sourceTransform,
+    updatedAt: Date.now(),
+  });
+
+  if (migratedTransform.hasCustomImage) {
+    const blob =
+      (await loadPortraitBlob(sourceKey)) ??
+      (sourceKey !== tokenId ? await loadPortraitBlob(tokenId) : null);
+    if (blob) {
+      await savePortraitBlob(newKey, blob).catch(() => {});
+      if (sourceKey !== newKey) {
+        await deletePortraitBlob(sourceKey).catch(() => {});
+      }
+    }
+  }
+
+  all[newKey] = migratedTransform;
+  if (sourceKey !== newKey) {
+    delete all[sourceKey];
+  }
+  try {
+    localStorage.setItem(PORTRAIT_TRANSFORMS_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore
+  }
+  rememberTokenPortraitKey(tokenId, newKey);
+
+  void OBR.broadcast
+    .sendMessage(
+      PORTRAIT_UPDATE_CHANNEL,
+      {
+        storageKey: newKey,
+        legacyTokenId: sourceKey,
+        transform: migratedTransform,
+        imageChanged: migratedTransform.hasCustomImage,
+      },
+      { destination: "LOCAL" }
+    )
+    .catch(() => {});
+
+  return all;
 }
 
 export async function deletePortraitBlob(tokenId: string): Promise<void> {
@@ -210,7 +373,8 @@ export function loadAllPortraitTransforms(): Record<string, PortraitTransform> {
 export function savePortraitTransform(
   storageKey: string,
   transform: PortraitTransform,
-  imageChanged = false
+  imageChanged = false,
+  tokenId?: string
 ): Record<string, PortraitTransform> {
   const all = loadAllPortraitTransforms();
   const nextTransform = normalizePortraitTransform({
@@ -218,6 +382,9 @@ export function savePortraitTransform(
     updatedAt: Date.now(),
   });
   all[storageKey] = nextTransform;
+  if (tokenId) {
+    rememberTokenPortraitKey(tokenId, storageKey);
+  }
   try {
     localStorage.setItem(PORTRAIT_TRANSFORMS_KEY, JSON.stringify(all));
   } catch {
@@ -238,13 +405,21 @@ export async function resetPortraitCompletely(
   tokenId: string
 ): Promise<Record<string, PortraitTransform>> {
   const nameKey = getCharacterPortraitKey(characterName, tokenId);
+  const rememberedKey = getRememberedPortraitKeyForToken(tokenId);
   await deletePortraitBlob(nameKey);
+  if (rememberedKey && rememberedKey !== nameKey) {
+    await deletePortraitBlob(rememberedKey);
+  }
   if (nameKey !== tokenId) {
     await deletePortraitBlob(tokenId);
   }
   const all = loadAllPortraitTransforms();
   delete all[nameKey];
+  if (rememberedKey) delete all[rememberedKey];
   delete all[tokenId];
+  const tokenMap = loadPortraitTokenMap();
+  delete tokenMap[tokenId];
+  savePortraitTokenMap(tokenMap);
   try {
     localStorage.setItem(PORTRAIT_TRANSFORMS_KEY, JSON.stringify(all));
   } catch {

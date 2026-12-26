@@ -25,20 +25,36 @@ import {
   STATS_METADATA_KEY,
 } from "../types";
 import { syncSingleTokenOverlay } from "./overlays";
+import { migratePortraitOnRename } from "./portraitStore";
 
 export async function updateCharacterStats(
   tokenId: string,
   updater: (current: DaggerheartStats) => DaggerheartStats
 ): Promise<void> {
+  const renames: Array<{ oldName: string; newName: string; id: string }> = [];
   await OBR.scene.items.updateItems([tokenId], (items) => {
     for (const item of items) {
       const existing = item.metadata?.[STATS_METADATA_KEY] as
         | DaggerheartStats
         | undefined;
       if (!existing) continue;
-      item.metadata[STATS_METADATA_KEY] = normalizeStats(updater(existing));
+      const nextStats = normalizeStats(updater(existing));
+      if (
+        existing.name.trim().toLowerCase() !==
+        nextStats.name.trim().toLowerCase()
+      ) {
+        renames.push({
+          oldName: existing.name,
+          newName: nextStats.name,
+          id: item.id,
+        });
+      }
+      item.metadata[STATS_METADATA_KEY] = nextStats;
     }
   });
+  for (const r of renames) {
+    await migratePortraitOnRename(r.oldName, r.newName, r.id);
+  }
   await syncSingleTokenOverlay(tokenId);
 }
 

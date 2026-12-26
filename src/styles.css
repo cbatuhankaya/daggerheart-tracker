@@ -4735,6 +4735,7 @@ input[type="number"] {
   overflow: hidden;
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.9);
   user-select: none;
+  outline: none;
 }
 
 .pe-shell.is-file-over {
@@ -5056,6 +5057,11 @@ input[type="number"] {
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.pe-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
 
 .pe-btn:hover {
