@@ -170,17 +170,17 @@ export const FearSkullIcon: React.FC<{
 };
 
 /**
- * Ornate antique-gold & royal-amethyst faceted Fear crystal sigil
- * crafted to harmonize with the Velutan/gold Party HUD & purple Fear d12.
+ * Gothic sculpted antique-gold & obsidian Fear skull crafted to harmonize
+ * with the Velutan gold Party HUD frames & purple Fear d12 in OBS.
  */
 export const FearGildedIcon: React.FC<{
   active: boolean;
   size?: number;
   uid?: string;
 }> = ({ active, size = 34, uid = "g" }) => {
-  const goldGradId = `fg-gold-${uid}`;
-  const gemGradId = `fg-gem-${uid}`;
-  const coreGlowId = `fg-core-${uid}`;
+  const skullGradId = `fg-skull-${uid}`;
+  const jawGradId = `fg-jaw-${uid}`;
+  const eyeGlowId = `fg-eye-${uid}`;
 
   return (
     <svg
@@ -191,114 +191,138 @@ export const FearGildedIcon: React.FC<{
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id={goldGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+        <radialGradient id={skullGradId} cx="46%" cy="28%" r="72%">
           {active ? (
             <>
-              <stop offset="0%" stopColor="#fff6d6" />
-              <stop offset="45%" stopColor="#e5be66" />
-              <stop offset="100%" stopColor="#946821" />
+              <stop offset="0%" stopColor="#fff3c4" />
+              <stop offset="38%" stopColor="#dfb35c" />
+              <stop offset="76%" stopColor="#946624" />
+              <stop offset="100%" stopColor="#4c310e" />
             </>
           ) : (
             <>
-              <stop offset="0%" stopColor="#6a5430" />
-              <stop offset="50%" stopColor="#46371e" />
-              <stop offset="100%" stopColor="#261d10" />
-            </>
-          )}
-        </linearGradient>
-
-        <radialGradient id={gemGradId} cx="42%" cy="34%" r="68%">
-          {active ? (
-            <>
-              <stop offset="0%" stopColor="#f5d0fe" />
-              <stop offset="32%" stopColor="#c084fc" />
-              <stop offset="68%" stopColor="#7e22ce" />
-              <stop offset="100%" stopColor="#3b0764" />
-            </>
-          ) : (
-            <>
-              <stop offset="0%" stopColor="#1e1930" />
-              <stop offset="65%" stopColor="#110e1c" />
-              <stop offset="100%" stopColor="#08070d" />
+              <stop offset="0%" stopColor="#453f4f" />
+              <stop offset="48%" stopColor="#262230" />
+              <stop offset="100%" stopColor="#110f18" />
             </>
           )}
         </radialGradient>
 
+        <linearGradient id={jawGradId} x1="0%" y1="0%" x2="0%" y2="100%">
+          {active ? (
+            <>
+              <stop offset="0%" stopColor="#c59440" />
+              <stop offset="100%" stopColor="#5c3c12" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#262230" />
+              <stop offset="100%" stopColor="#0f0d15" />
+            </>
+          )}
+        </linearGradient>
+
         {active && (
-          <radialGradient id={coreGlowId} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-            <stop offset="40%" stopColor="#f0abfc" stopOpacity="0.72" />
-            <stop offset="100%" stopColor="#9333ea" stopOpacity="0" />
+          <radialGradient id={eyeGlowId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="28%" stopColor="#f0abfc" />
+            <stop offset="65%" stopColor="#a855f7" stopOpacity="0.9" />
+            <stop offset="100%" stopColor="#7e22ce" stopOpacity="0" />
           </radialGradient>
         )}
       </defs>
 
-      {/* Outer sculpted antique-gold gothic diamond bezel */}
-      <polygon
-        points="24,2.5 39.5,14 43.5,24 39.5,34 24,45.5 8.5,34 4.5,24 8.5,14"
-        fill={active ? "#1a1126" : "#0b0a12"}
-        stroke={`url(#${goldGradId})`}
-        strokeWidth={active ? "2.1" : "1.5"}
-        strokeLinejoin="miter"
-      />
-
-      {/* Cardinal gold crown studs */}
-      <polygon
-        points="24,1.2 26.2,4.6 24,6.4 21.8,4.6"
-        fill={`url(#${goldGradId})`}
-      />
-      <polygon
-        points="24,46.8 26.2,43.4 24,41.6 21.8,43.4"
-        fill={`url(#${goldGradId})`}
-      />
-      <polygon
-        points="2.8,24 6.2,21.8 7.8,24 6.2,26.2"
-        fill={`url(#${goldGradId})`}
-      />
-      <polygon
-        points="45.2,24 41.8,21.8 40.2,24 41.8,26.2"
-        fill={`url(#${goldGradId})`}
-      />
-
-      {/* Inner faceted Fear crystal */}
-      <polygon
-        points="24,7.5 36.2,24 24,40.5 11.8,24"
-        fill={`url(#${gemGradId})`}
-        stroke={active ? "#f6e09e" : "#3f321c"}
-        strokeWidth="1.2"
+      {/* Sculpted gothic cranium with sharp cheekbones */}
+      <path
+        d="M24 3.5 C13.2 3.5 6.8 10.8 6.8 20.5 C6.8 25.2 8.8 28.6 11.4 30.8 L12.4 35.8 C12.7 37.1 13.7 38 15 38.2 L16.2 43.2 C16.5 44.1 17.3 44.6 18.2 44.6 L29.8 44.6 C30.7 44.6 31.5 44.1 31.8 43.2 L33 38.2 C34.3 38 35.3 37.1 35.6 35.8 L36.6 30.8 C39.2 28.6 41.2 25.2 41.2 20.5 C41.2 10.8 34.8 3.5 24 3.5 Z"
+        fill={`url(#${skullGradId})`}
+        stroke={active ? "#f6e09e" : "#4a3c24"}
+        strokeWidth={active ? "1.35" : "1.1"}
         strokeLinejoin="round"
       />
 
-      {/* Crystal facet geometry lines */}
+      {/* Lower maxilla / jaw shadow */}
       <path
-        d="M24 7.5 L29.4 24 L24 40.5 L18.6 24 Z M11.8 24 L18.6 24 M29.4 24 L36.2 24 M24 7.5 L24 16 M24 32 L24 40.5"
-        fill="none"
-        stroke={active ? "rgba(255, 246, 214, 0.45)" : "rgba(180, 148, 86, 0.16)"}
-        strokeWidth="0.95"
+        d="M15.4 36.2 L32.6 36.2 L31.6 43.6 C31.4 44.1 30.8 44.4 30.2 44.4 L17.8 44.4 C17.2 44.4 16.6 44.1 16.4 43.6 Z"
+        fill={`url(#${jawGradId})`}
+        opacity="0.72"
       />
 
-      {/* Luminous amethyst-gold Fear slit/core when active */}
-      {active ? (
+      {/* Carved brow ridge & gothic forehead rune crack */}
+      <path
+        d="M11.6 19.2 Q17.4 17.2 24 20.4 Q30.6 17.2 36.4 19.2"
+        fill="none"
+        stroke={active ? "#4a2c0c" : "#0b0910"}
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M24 5.8 L22.8 11.2 L24.6 14.4 L24 18.2 M16.4 7.8 L18.2 12.6"
+        fill="none"
+        stroke={active ? "rgba(74, 44, 12, 0.55)" : "rgba(9, 8, 14, 0.7)"}
+        strokeWidth="1.05"
+        strokeLinecap="round"
+      />
+
+      {/* Hollow cheekbone shadows */}
+      <path
+        d="M9.6 26.8 L14.2 31.2 L13.4 34.4 M38.4 26.8 L33.8 31.2 L34.6 34.4"
+        fill="none"
+        stroke={active ? "rgba(62, 36, 9, 0.65)" : "rgba(7, 6, 11, 0.8)"}
+        strokeWidth="1.25"
+        strokeLinecap="round"
+      />
+
+      {/* Angular menacing gothic eye sockets */}
+      <path
+        d="M11.8 21.8 L21.4 23.6 L19.8 28.4 L13.2 27.6 Z"
+        fill={active ? "#190726" : "#07060b"}
+        stroke={active ? "#3d1e0a" : "#15121c"}
+        strokeWidth="0.9"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M36.2 21.8 L26.6 23.6 L28.2 28.4 L34.8 27.6 Z"
+        fill={active ? "#190726" : "#07060b"}
+        stroke={active ? "#3d1e0a" : "#15121c"}
+        strokeWidth="0.9"
+        strokeLinejoin="round"
+      />
+
+      {/* Glowing arcane violet-flame Fear eyes when active */}
+      {active && (
         <>
-          <circle cx="24" cy="24" r="9" fill={`url(#${coreGlowId})`} />
+          <circle cx="16.8" cy="25.1" r="7.4" fill={`url(#${eyeGlowId})`} />
+          <circle cx="31.2" cy="25.1" r="7.4" fill={`url(#${eyeGlowId})`} />
           <polygon
-            points="24,15.5 26.3,24 24,32.5 21.7,24"
-            fill="#fff7ed"
-            opacity="0.92"
+            points="14.2,24.4 17.2,23.6 19.2,25.6 16.4,26.6"
+            fill="#fdf4ff"
           />
           <polygon
-            points="24,18.2 25.1,24 24,29.8 22.9,24"
-            fill="#4c1d95"
+            points="33.8,24.4 30.8,23.6 28.8,25.6 31.6,26.6"
+            fill="#fdf4ff"
           />
         </>
-      ) : (
-        <polygon
-          points="24,18.5 25.6,24 24,29.5 22.4,24"
-          fill="#06050a"
-          stroke="rgba(148, 120, 68, 0.2)"
-          strokeWidth="0.7"
-        />
       )}
+
+      {/* Sharp gothic nasal cavity */}
+      <path
+        d="M24 27.6 L21.5 33.4 L24 32.1 L26.5 33.4 Z"
+        fill={active ? "#241206" : "#07060b"}
+      />
+
+      {/* Carved skull teeth */}
+      <path
+        d="M17.8 38.2 L17.8 44.1 M20.9 37.8 L20.9 44.3 M24 37.6 L24 44.3 M27.1 37.8 L27.1 44.3 M30.2 38.2 L30.2 44.1"
+        stroke={active ? "#3b230a" : "#09080f"}
+        strokeWidth="1.45"
+        strokeLinecap="round"
+      />
+      <path
+        d="M16.5 40.9 L31.5 40.9"
+        stroke={active ? "rgba(59, 35, 10, 0.55)" : "rgba(9, 8, 15, 0.7)"}
+        strokeWidth="0.9"
+      />
     </svg>
   );
 };
